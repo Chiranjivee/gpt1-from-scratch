@@ -5,6 +5,8 @@ Attention is how information moves *between* tokens. Without it, each token woul
 <iframe class="viz-frame" src="../interactive/attention.html" height="1020" loading="lazy" title="Masked self-attention explorer"></iframe>
 <p class="viz-link"><a href="../interactive/attention.html">Open the attention explorer in its own tab</a></p>
 
+The patterns in this explorer are hand-made. [Stage 2](../stages/stage2-single-attention.md) trains a real attention head and lets you run it on your own text in the [live attention visual](../interactive/single-attention.html).
+
 ## Query, key, value
 
 For every token, three vectors are made from its current vector \(x\) by three learned matrices:

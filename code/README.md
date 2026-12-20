@@ -6,7 +6,7 @@ Code for each stage of the [learning roadmap](../docs/roadmap.md), one folder pe
 code/
   stage0_bigram/             done: see its README
   stage1_embeddings_mlp/     done: see its README
-  stage2_single_attention/
+  stage2_single_attention/   done: see its README
   stage3_full_block/
   stage4_bpe_tinystories/
   stage5_small_gpt/

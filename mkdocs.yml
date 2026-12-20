@@ -50,6 +50,7 @@ nav:
   - Stages:
       - "Stage 0: bigram model": stages/stage0-bigram.md
       - "Stage 1: embeddings + MLP": stages/stage1-embeddings-mlp.md
+      - "Stage 2: one attention layer": stages/stage2-single-attention.md
   - Concepts:
       - 1. Language modeling: concepts/01-language-modeling.md
       - 2. Tokenization: concepts/02-tokenization.md

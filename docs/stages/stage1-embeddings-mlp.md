@@ -130,4 +130,4 @@ Things to try, one at a time:
 
 ## Next
 
-[Stage 2](../roadmap.md) replaces "lay the vectors side by side" with one attention layer, so each character can choose which earlier characters to look at.
+[Stage 2](stage2-single-attention.md) replaces "lay the vectors side by side" with one attention layer, so each character can choose which earlier characters to look at.

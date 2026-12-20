@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One attention layer, live</title>
+<link rel="stylesheet" href="lab.css">
+<style>
+  canvas { display: block; width: 100%; }
+  h2 { font-size: 16px; font-weight: 600; margin: 18px 0 4px; }
+  .key { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--warm-soft); color: var(--warm); padding: 1px 6px; border-radius: 5px; font-weight: 600; }
+  #txt { width: 100%; height: 60px; resize: vertical; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  #steps, #heat { cursor: pointer; }
+  #heatWrap { max-width: 600px; margin: 0 auto; }
+  .bar { display: grid; grid-template-columns: 28px 1fr 60px; gap: 8px; align-items: center; margin: 3px 0; font-size: 13px; }
+  .bar .track { background: var(--bg); border-radius: 4px; height: 14px; overflow: hidden; }
+  .bar .fill { background: var(--accent); height: 100%; border-radius: 4px; }
+  .bar .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .legend span { margin-right: 14px; white-space: nowrap; }
+  .sw { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 5px; }
+  ol.how { margin: 6px 0 0; padding-left: 20px; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<h1>One attention layer, live</h1>
+<p class="sub">This is the trained stage-2 model running in your browser. For each character it decides how much to look at itself and at every earlier character, then predicts the next character from that weighted mix. Click any character to see what it looks at.</p>
+
+<div class="panel">
+  <div class="row"><label>Model</label>
+    <button data-m="positions">With position embeddings</button>
+    <button data-m="no_positions">Without position embeddings</button>
+  </div>
+</div>
+<div class="grid">
+  <div class="metric"><div class="l">Validation loss</div><div class="v" id="mLoss"></div></div>
+  <div class="metric"><div class="l">Like choosing among</div><div class="v" id="mPpl"></div></div>
+  <div class="metric"><div class="l">Numbers in the model</div><div class="v" id="mPar"></div></div>
+</div>
+
+<h2>What does one character look at?</h2>
+<div class="panel">
+  <textarea id="txt" spellcheck="false">To be, or not to be</textarea>
+  <div class="row">
+    <button class="primary" id="roll">Sample next character</button>
+    <button id="roll30">Sample 30</button>
+    <button id="reset">Reset</button>
+    <span class="note">The model reads up to 128 characters; the last 24 are drawn.</span>
+  </div>
+  <canvas id="steps"></canvas>
+  <p class="note" id="stepNote" style="margin:6px 0 0"></p>
+  <ol class="how">
+    <li><b>Score.</b> The selected character's query is compared with the key of every character: a higher score means "this one is more relevant to me". Only the differences between scores matter, not whether they are positive or negative.</li>
+    <li><b>Mask.</b> Characters that come later are hidden (&minus;&infin;), because when predicting, they haven't been written yet.</li>
+    <li><b>Weight.</b> Softmax turns the scores into shares that add up to 100%.</li>
+    <li><b>Mix.</b> The characters' value vectors are averaged using those shares. The result is all the model has for predicting what comes next.</li>
+  </ol>
+</div>
+
+<div class="panel">
+  <div style="font-weight:600;margin-bottom:6px">After <span class="key" id="qKey"></span> (position <span id="qPos"></span>), the model predicts</div>
+  <div id="bars"></div>
+</div>
+
+<h2>Everything at once: the attention pattern</h2>
+<div id="heatWrap"><canvas id="heat"></canvas></div>
+<p class="note">Each row is one character asking; each column is a character being looked at. Stronger colour = more weight. The hatched triangle is the mask: nothing can look ahead. Click a row to select it. Compare the two models: with positions the weight hugs the diagonal (itself and the few characters just before); without positions the model can't tell near from far.</p>
+
+<h2>Validation loss</h2>
+<canvas id="loss"></canvas>
+<p class="note legend">
+  <span><i class="sw" style="background:var(--accent)"></i>attention with positions</span>
+  <span><i class="sw" style="background:var(--teal)"></i>attention without positions</span>
+  <span><i class="sw" style="background:var(--muted)"></i>dashed: stage 0 bigram table &middot; dotted: stage 1 network with 3 characters</span>
+</p>
+<p class="note">Across: the training step (early steps stretched out). Up: loss on text the model never trained on. The thick line is the model selected at the top.</p>
+
+<script src="single-attention-data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const S = window.STAGE2, chars = S.chars, V = chars.length;
+const show = c => c === '\n' ? '\u21B5' : c === ' ' ? '\u23B5' : c;
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const pct = p => p >= 0.0995 ? (p * 100).toFixed(0) + '%' : p >= 0.001 ? (p * 100).toFixed(1) + '%' : '<0.1%';
+const START = 'To be, or not to be', SHOWN = 24;
+
+let name = 'positions', run = S.runs[name], R = null, qi = 0;
+
+function fit(c, h) {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth;
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.height = h + 'px';
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [g, w, h];
+}
+
+// The model, exactly as in train.py.
+function compute() {
+  const m = run.metrics, D = m.d, W = run.weights;
+  const ids = [...$('txt').value].filter(ch => chars.includes(ch)).slice(-m.context).map(ch => chars.indexOf(ch));
+  if (!ids.length) ids.push(chars.indexOf(' '));
+  const T = ids.length;
+  // "what" + "where"
+  const h = ids.map((id, t) => { const v = new Float32Array(D); for (let k = 0; k < D; k++) v[k] = W['tok_embed.weight'][id * D + k] + (m.use_positions ? W['pos_embed.weight'][t * D + k] : 0); return v; });
+  const lin = (nm, x, out) => { const y = new Float32Array(out), w = W[nm + '.weight'], b = W[nm + '.bias'], n = x.length; for (let o = 0; o < out; o++) { let s = b[o]; for (let k = 0; k < n; k++) s += w[o * n + k] * x[k]; y[o] = s; } return y; };
+  const q = h.map(x => lin('query', x, D)), k = h.map(x => lin('key', x, D)), v = h.map(x => lin('value', x, D));
+  const scores = [], weights = [];
+  for (let t = 0; t < T; t++) {
+    const s = new Float32Array(t + 1);                       // the mask: only positions 0..t exist for t
+    for (let j = 0; j <= t; j++) { let d = 0; for (let i = 0; i < D; i++) d += q[t][i] * k[j][i]; s[j] = d / Math.sqrt(D); }
+    const mx = Math.max(...s), e = Array.from(s, x => Math.exp(x - mx)), z = e.reduce((a, b) => a + b, 0);
+    scores.push(s); weights.push(e.map(x => x / z));
+  }
+  const predict = t => {
+    const mixed = new Float32Array(D);
+    for (let j = 0; j <= t; j++) for (let i = 0; i < D; i++) mixed[i] += weights[t][j] * v[j][i];
+    const lg = lin('out', mixed, V), mx = Math.max(...lg), e = Array.from(lg, x => Math.exp(x - mx)), z = e.reduce((a, b) => a + b, 0);
+    return e.map(x => x / z);
+  };
+  R = { ids, T, scores, weights, predict, start: Math.max(0, T - SHOWN) };
+}
+
+const LBL = 64;
+function drawSteps() {
+  const [g, w, h] = fit($('steps'), 190);
+  const n = R.T - R.start, cw = (w - LBL) / Math.max(n, 8), x = j => LBL + (j - R.start) * cw;
+  g.font = '12px system-ui'; g.fillStyle = css('--muted'); g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillText('character', 0, 20); g.fillText('1. score', 0, 54); g.fillText('3. weight', 0, 125);
+  let hiS = -1e9, loS = 1e9; for (let j = R.start; j <= qi; j++) { hiS = Math.max(hiS, R.scores[qi][j]); loS = Math.min(loS, R.scores[qi][j]); }
+  for (let j = R.start; j < R.T; j++) {
+    const later = j > qi, isQ = j === qi;
+    // character box
+    g.fillStyle = isQ ? css('--warm-soft') : css('--bg'); g.strokeStyle = isQ ? css('--warm') : css('--line'); g.lineWidth = isQ ? 2 : 1;
+    g.fillRect(x(j) + 1, 5, cw - 2, 30); g.strokeRect(x(j) + 1, 5, cw - 2, 30);
+    g.font = '600 15px ui-monospace, Consolas, monospace'; g.textAlign = 'center';
+    g.fillStyle = later ? css('--line') : isQ ? css('--warm') : css('--ink'); g.fillText(show(chars[R.ids[j]]), x(j) + cw / 2, 21);
+    g.font = '10px ui-monospace, Consolas, monospace';
+    if (later) { g.fillStyle = css('--muted'); g.fillText('\u2212\u221E', x(j) + cw / 2, 54); continue; }   // 2. the mask
+    const s = R.scores[qi][j], wt = R.weights[qi][j];
+    g.globalAlpha = 0.12 + 0.6 * (hiS > loS ? (s - loS) / (hiS - loS) : 1); g.fillStyle = css('--purple');   // strongest colour = highest score in the row
+    g.fillRect(x(j) + 1, 42, cw - 2, 24); g.globalAlpha = 1;
+    g.fillStyle = css('--ink'); if (cw > 22) g.fillText(s.toFixed(1), x(j) + cw / 2, 54);
+    const bh = wt * 96;
+    g.fillStyle = css('--accent'); g.fillRect(x(j) + 3, 182 - bh, cw - 6, bh);
+    if (wt >= 0.04) { g.fillStyle = css('--ink'); g.fillText((wt * 100).toFixed(0) + '%', x(j) + cw / 2, 182 - bh - 8); }
+  }
+  g.strokeStyle = css('--line'); g.lineWidth = 1; g.beginPath(); g.moveTo(LBL, 182.5); g.lineTo(w, 182.5); g.stroke();
+  let far = 0; for (let j = 0; j < R.start; j++) far += R.weights[qi][j];
+  const self = R.weights[qi][qi], prev3 = [1, 2, 3].reduce((a, d) => a + (qi - d >= 0 ? R.weights[qi][qi - d] : 0), 0);
+  $('stepNote').textContent = `"${show(chars[R.ids[qi]])}" puts ${pct(self)} of its attention on itself and ${pct(prev3)} on the 3 characters before it.` +
+    (R.start ? ` ${pct(far)} goes to characters further back than drawn.` : '');
+}
+$('steps').onclick = e => {
+  const r = $('steps').getBoundingClientRect(), n = R.T - R.start, cw = (r.width - LBL) / Math.max(n, 8);
+  const j = R.start + Math.floor((e.clientX - r.left - LBL) / cw);
+  if (j >= R.start && j < R.T) { qi = j; draw(); }
+};
+
+function drawBars() {
+  const p = R.predict(qi), order = p.map((v, i) => i).sort((a, b) => p[b] - p[a]).slice(0, 6);
+  $('qKey').textContent = show(chars[R.ids[qi]]); $('qPos').textContent = (qi + 1) + ' of ' + R.T;
+  $('bars').innerHTML = order.map(i => `<div class="bar"><span class="mono">${esc(show(chars[i]))}</span>
+    <div class="track"><div class="fill" style="width:${(p[i] / p[order[0]] * 100).toFixed(1)}%"></div></div>
+    <span class="n">${pct(p[i])}</span></div>`).join('');
+}
+
+const HP = 22;
+let hc = 20;
+function drawHeat() {
+  const c = $('heat'), n = R.T - R.start;
+  hc = Math.min(24, (c.clientWidth - HP) / n);
+  const [g] = fit(c, HP + hc * n + 2);
+  g.font = Math.min(12, hc - 3) + 'px ui-monospace, Consolas, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let a = 0; a < n; a++) {
+    const t = R.start + a;
+    g.fillStyle = t === qi ? css('--warm') : css('--muted');
+    g.fillText(show(chars[R.ids[t]]), HP / 2, HP + (a + 0.5) * hc); g.fillStyle = css('--muted'); g.fillText(show(chars[R.ids[t]]), HP + (a + 0.5) * hc, HP / 2);
+    for (let b = 0; b < n; b++) {
+      const X = HP + b * hc, Y = HP + a * hc;
+      g.fillStyle = css('--panel'); g.fillRect(X, Y, hc - 1, hc - 1);
+      if (b > a) { g.strokeStyle = css('--line'); g.lineWidth = 1; g.beginPath(); g.moveTo(X + 2, Y + hc - 3); g.lineTo(X + hc - 3, Y + 2); g.stroke(); continue; }
+      g.globalAlpha = Math.min(1, Math.sqrt(R.weights[t][R.start + b]) * 1.1); g.fillStyle = css('--accent'); g.fillRect(X, Y, hc - 1, hc - 1); g.globalAlpha = 1;
+    }
+  }
+  g.strokeStyle = css('--warm'); g.lineWidth = 2; g.strokeRect(HP - 1, HP + (qi - R.start) * hc - 1, hc * n + 1, hc + 1);
+}
+$('heat').onclick = e => {
+  const r = $('heat').getBoundingClientRect(), a = Math.floor((e.clientY - r.top - HP) / hc);
+  if (a >= 0 && R.start + a < R.T) { qi = R.start + a; draw(); }
+};
+
+function drawLoss() {
+  const [g, w, h] = fit($('loss'), 250);
+  const L = 44, Rm = 12, T = 12, Bm = 30, steps = run.metrics.steps, Y0 = 1.8, Y1 = 2.7;
+  const x = s => L + Math.sqrt(s / steps) * (w - L - Rm), y = v => T + (Y1 - Math.min(v, Y1)) / (Y1 - Y0) * (h - T - Bm);
+  g.fillStyle = css('--panel'); g.fillRect(L, T, w - L - Rm, h - T - Bm);
+  g.font = '12px system-ui'; g.fillStyle = css('--muted'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let v = 1.8; v <= 2.61; v += 0.2) { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w - Rm, y(v)); g.stroke(); g.fillText(v.toFixed(1), L - 6, y(v)); }
+  g.textBaseline = 'top';
+  [0, 250, 1000, 2500, 5000, steps].forEach(s => { g.textAlign = s === steps ? 'right' : 'center'; g.fillText(s.toLocaleString(), s === steps ? w - Rm : x(s), h - Bm + 6); });
+  g.strokeStyle = css('--muted'); g.lineWidth = 1.2;
+  [[2.4819, [7, 5]], [1.8668, [2, 4]]].forEach(([v, dash]) => { g.setLineDash(dash); g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w - Rm, y(v)); g.stroke(); });
+  g.setLineDash([]);
+  g.save(); g.beginPath(); g.rect(L, T, w - L - Rm, h - T - Bm); g.clip();
+  [['no_positions', '--teal'], ['positions', '--accent']].forEach(([nm, col]) => {
+    g.strokeStyle = css(col); g.lineWidth = nm === name ? 3.5 : 1.5; g.beginPath();
+    S.runs[nm].history.forEach((p, i) => i ? g.lineTo(x(p[0]), y(p[2])) : g.moveTo(x(p[0]), y(p[2])));
+    g.stroke();
+  });
+  g.restore();
+}
+
+function draw() { drawSteps(); drawBars(); drawHeat(); }
+function render(keepQuery) {
+  document.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === name));
+  const l = run.metrics.final_val_loss;
+  $('mLoss').textContent = l.toFixed(3);
+  $('mPpl').textContent = Math.exp(l).toFixed(1) + ' characters';
+  $('mPar').textContent = run.metrics.parameters.toLocaleString();
+  compute();
+  if (!keepQuery || qi >= R.T || qi < R.start) qi = R.T - 1;
+  draw(); drawLoss();
+}
+function roll() {
+  compute();
+  const p = R.predict(R.T - 1), u = Math.random();
+  let acc = 0, pick = V - 1;
+  for (let i = 0; i < V; i++) { acc += p[i]; if (u < acc) { pick = i; break; } }
+  $('txt').value += chars[pick];
+}
+$('roll').onclick = () => { roll(); render(); $('txt').scrollTop = 1e6; };
+$('roll30').onclick = () => { for (let i = 0; i < 30; i++) roll(); render(); $('txt').scrollTop = 1e6; };
+$('reset').onclick = () => { $('txt').value = START; render(); };
+$('txt').oninput = () => render();
+document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { name = b.dataset.m; run = S.runs[name]; render(true); });
+window.addEventListener('resize', () => render(true));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => render(true));
+render();
+</script>
+</body>
+</html>

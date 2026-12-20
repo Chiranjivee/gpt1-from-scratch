@@ -9,13 +9,13 @@ Each stage adds **one idea** to the previous one, so when something improves (or
 |---|---|---|---|---|---|
 | [0. Bigram](stages/stage0-bigram.md) | Next-token prediction, loss, sampling | a 65 &times; 65 table | 4K | Tiny Shakespeare (characters) | What does "predict the next token" mean? |
 | [1. Embeddings + MLP](stages/stage1-embeddings-mlp.md) | Learned vectors instead of counts | d = 32, hidden 64, 3 previous characters (also 1 and 8) | 12.5K | Tiny Shakespeare | Why turn tokens into vectors? |
-| 2. One attention layer | Q, K, V, masking, softmax | 1 layer, d = 64, 1 head, context 128 | 62K | Tiny Shakespeare | How does a token pick what to look at? |
+| [2. One attention layer](stages/stage2-single-attention.md) | Q, K, V, masking, softmax, position embeddings | 1 attention layer only, d = 64, 1 head, context 128 | 29K | Tiny Shakespeare | How does a token pick what to look at? |
 | 3. Full transformer blocks | Multi-head, feed-forward, residual, LayerNorm | 2 layers, d = 64, 4 heads | 112K | Tiny Shakespeare | Why does a block have all these parts? |
 | 4. Real tokenizer | BPE tokens, bigger dataset | 4 layers, d = 128, 4 heads, context 256, vocab 4,096 | 1.35M | TinyStories | What changes when tokens are word pieces? |
 | 5. Small GPT | Depth and width scaling, LR schedule, dropout | 6 layers, d = 384, 6 heads, context 256, vocab 8,192 | 13.9M | TinyStories or an OpenWebText sample | What do more layers and width buy? |
 | 6. GPT-1 configuration | The full recipe | 12 layers, d = 768, 12 heads, context 512, vocab 40,478 | 116.5M | FineWeb-Edu, 2 to 3 billion tokens | Can I reproduce GPT-1-level quality? |
 
-Parameter counts for stages 2 to 6 come from the formula on the [architecture page](gpt1/architecture.md): \(L(12d^2 + 13d) + Vd + Cd + 2d\).
+Parameter counts for stages 3 to 6 come from the formula on the [architecture page](gpt1/architecture.md): \(L(12d^2 + 13d) + Vd + Cd + 2d\).
 
 ## What to measure at every stage
 

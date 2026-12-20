@@ -2,6 +2,42 @@
 
 Dated notes: what we looked into, what we learned, what we decided. Newest first.
 
+## 2026-12-19: Stage 2, one attention layer
+
+**Tried**
+
+- Wrote `code/stage2_single_attention/train.py`: token + position embeddings (64 numbers), one masked attention head (query, key, value), then straight to the output layer. No hidden layer, no residual connection: attention only. Context 128, and every position in a stretch is now a training example.
+- Ran it with and without position embeddings. 10,000 steps of 128 &times; 128 characters, Adam at 0.003.
+- Built the [live attention visual](interactive/single-attention.html) (runs the trained weights on any text) and the [Stage 2 page](stages/stage2-single-attention.md).
+
+**Result**
+
+| Model | Parameters | Train loss | Validation loss | Steps/s | Peak GPU memory |
+|---|---|---|---|---|---|
+| Attention, with positions | 29,057 | 2.241 | 2.325 | 296 | 188 MB |
+| Attention, no positions | 20,865 | 2.429 | 2.496 | 299 | 188 MB |
+
+About 34 s of training per run, 4.9M characters/s.
+
+Sample (with positions): `So dis, ay mint, an toy thepirs. Ras bete faspoy hendely aker spowat's to thy so hmove`
+
+**Learned**
+
+- Attention alone is **worse than stage 1** (2.325 against 1.867), despite seeing 128 characters instead of 3 and having twice the parameters. It only beats the bigram table by a little.
+- The head learned recency by itself: on average 52% of the weight on the character itself, 20% one back, 6% two back, 4% three back.
+- Without position embeddings the head can't tell near from far (about 1% on every earlier character) and the loss falls back to the bigram level (2.496).
+- Likely reason for the weak result (not yet tested): a weighted average blends characters together, and with nothing after it the model can't react to their exact combination. Attention gathers; something else has to process.
+- The roadmap's 62K for this stage was the full-block formula. Attention-only is 29K; corrected.
+
+**Open questions**
+
+- Which stage-3 part recovers the most loss: the feed-forward layer, the residual connection, or more heads? Add them one at a time.
+- Still open from stage 1: `HIDDEN = 256` with context 8, and a random train/validation split.
+
+**Next**
+
+- Stage 3: the full transformer block (multi-head attention, feed-forward, residual, LayerNorm), 2 layers, d = 64, 4 heads.
+
 ## 2026-12-19: Stage 1, embeddings + MLP
 
 **Tried**
