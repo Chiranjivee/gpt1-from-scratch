@@ -9,7 +9,7 @@ code/
   stage2_single_attention/   done: see its README
   stage3_full_block/         done: see its README
   stage4_bpe_tinystories/    done: see its README
-  stage5_small_gpt/
+  stage5_small_gpt/          done: see its README
   stage6_gpt1_config/
 ```
 

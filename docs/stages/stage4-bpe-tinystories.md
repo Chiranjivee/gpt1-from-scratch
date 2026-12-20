@@ -186,4 +186,4 @@ Things to try, one at a time:
 
 ## Next
 
-[Stage 5](../roadmap.md) scales this model up (6 blocks, 384 numbers per token) and adds the training recipe that deeper models need: learning-rate warmup and decay, and dropout.
+[Stage 5](stage5-small-gpt.md) scales this model up (6 blocks, 384 numbers per token) and adds the training recipe that deeper models need: learning-rate warmup and decay, and dropout.

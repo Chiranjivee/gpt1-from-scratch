@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A small GPT and its training recipe</title>
+<link rel="stylesheet" href="lab.css">
+<style>
+  canvas { display: block; width: 100%; }
+  h2 { font-size: 16px; font-weight: 600; margin: 18px 0 4px; }
+  input[type=range] { flex: 1; min-width: 140px; }
+  .legend span { margin-right: 14px; white-space: nowrap; }
+  .sw { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 5px; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.cmp th, table.cmp td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  table.cmp th:first-child, table.cmp td:first-child { text-align: left; }
+  table.cmp th { color: var(--muted); font-weight: 500; }
+  table.cmp tr.pick { cursor: pointer; }
+  table.cmp tr.pick:hover { background: var(--bg); }
+  table.cmp tr.sel { background: var(--warm-soft); }
+  table.cmp tr.sel td:first-child { color: var(--warm); font-weight: 600; }
+  .cells { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; max-width: 560px; }
+  .cells div { aspect-ratio: 1; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 10px; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .cells .off { background: var(--bg); color: var(--muted); border: 1px dashed var(--line); }
+  .chips { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 14px; line-height: 2; white-space: pre-wrap; word-break: break-word; }
+  .chips span { padding: 3px 1px; border-radius: 4px; margin-right: 2px; white-space: pre; cursor: pointer; }
+  .chips span.sel { outline: 2px solid var(--warm); }
+  .bar { display: grid; grid-template-columns: 110px 1fr 56px; gap: 8px; align-items: center; margin: 3px 0; font-size: 13px; }
+  .bar .t { font-family: ui-monospace, Consolas, monospace; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .bar .track { background: var(--bg); border-radius: 4px; height: 14px; overflow: hidden; }
+  .bar .fill { background: var(--accent); height: 100%; border-radius: 4px; }
+  .bar.hit .fill { background: var(--teal); } .bar.hit .t { color: var(--teal); font-weight: 600; }
+  .bar .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  pre.sample { margin: 0; white-space: pre-wrap; font-size: 12.5px; line-height: 1.5; max-height: 220px; overflow: auto; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  .size { display: grid; grid-template-columns: 150px 1fr 150px; gap: 8px; align-items: center; margin: 4px 0; font-size: 13px; }
+  .size .track { background: var(--bg); border-radius: 4px; height: 16px; display: flex; overflow: hidden; }
+  .size .n { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+</style>
+</head>
+<body>
+<h1>A small GPT and its training recipe</h1>
+<p class="sub">Stage 5 is the stage 4 model made ten times larger: 6 blocks, 384 numbers per token, 13.9 million numbers in total. A model this deep needs more care to train. The same model was trained four times, each time with one more piece of the recipe GPT-1 uses.</p>
+
+<h2>1. Four recipes, one model</h2>
+<div class="panel">
+  <table class="cmp" id="cmp"></table>
+  <p class="note" style="margin:8px 0 0">Click a row. "Gap" is validation loss minus training loss: how much better the model does on text it has studied than on text it hasn't. A large gap means memorizing.</p>
+</div>
+
+<div class="panel">
+  <div style="font-weight:600;margin-bottom:4px">The learning rate at every step</div>
+  <canvas id="lr"></canvas>
+  <div class="row"><label>Try your own: warmup</label><input type="range" id="wu" min="0" max="2000" step="50" value="300"><b id="wuV" style="min-width:90px;text-align:right"></b></div>
+  <div class="row"><label>peak learning rate</label><input type="range" id="pk" min="1" max="20" step="1" value="10"><b id="pkV" style="min-width:90px;text-align:right"></b></div>
+  <p class="note" style="margin:4px 0 0">The dashed line is the schedule your sliders describe: a straight ramp from zero up to the peak, then half a cosine wave down to zero. It only draws the shape; the solid lines are the schedules that were actually trained.</p>
+</div>
+
+<canvas id="loss"></canvas>
+<p class="note legend" id="legend"></p>
+<p class="note">Solid: validation loss. Dotted: training loss. The thick pair is the selected run. Both charts share the same step axis.</p>
+
+<h2>2. What dropout does</h2>
+<div class="panel">
+  <p class="note" style="margin:0 0 8px">These 64 cells stand for some of the numbers flowing through the model at one position. During training, dropout sets a random share of them to zero at every step and scales the others up, so the total stays about the same. The model can never count on one particular number being there.</p>
+  <div class="row"><label>Dropout rate</label><input type="range" id="dp" min="0" max="50" step="5" value="10"><b id="dpV" style="min-width:60px;text-align:right"></b></div>
+  <div class="row">
+    <button class="primary" id="next">Next training step</button>
+    <button id="mTrain" class="on">Training</button>
+    <button id="mEval">Measuring or writing</button>
+    <span class="note" id="dpNote"></span>
+  </div>
+  <div class="cells" id="cells"></div>
+</div>
+
+<h2>3. Stage 4 next to stage 5</h2>
+<div class="panel" id="sizes"></div>
+
+<h2>4. Read and write with the selected run</h2>
+<div class="panel">
+  <div style="font-weight:600;margin-bottom:6px">The <span id="rName"></span> model reads a story it never saw</div>
+  <div class="chips" id="read"></div>
+  <p class="note" style="margin:8px 0">Stronger red = more surprised. This is the same story as on the stage 4 page. Click a token to see what the model expected there.</p>
+  <div style="font-weight:600;margin-bottom:6px" id="guessTitle"></div>
+  <div id="guess"></div>
+</div>
+<div class="panel">
+  <div style="font-weight:600;margin-bottom:6px">A story written by the <span id="sName"></span> model</div>
+  <pre class="sample" id="sample"></pre>
+</div>
+
+<script src="small-gpt-data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const S = window.STAGE5;
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const vis = s => s.replace(/ /g, '\u23B5').replace(/\n/g, '\u21B5');
+const pct = p => p >= 0.0995 ? (p * 100).toFixed(0) + '%' : p >= 0.001 ? (p * 100).toFixed(1) + '%' : '<0.1%';
+const RUNS = [['constant_low', 'Constant 0.0003', '--teal'], ['constant_high', 'Constant 0.001', '--coral'],
+  ['schedule', 'Warmup + cosine, peak 0.001', '--purple'], ['schedule_dropout', '\u2026 + dropout 0.1', '--accent']].filter(r => S.runs[r[0]]);
+let run = S.runs.schedule_dropout ? 'schedule_dropout' : RUNS[0][0], sel = 0;
+const label = k => RUNS.find(r => r[0] === k)[1];
+const STEPS = Math.max(...RUNS.map(r => S.runs[r[0]].metrics.steps));
+
+function fit(c, h) {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth;
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.height = h + 'px';
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [g, w, h];
+}
+
+// ---------------------------------------------------------------- recipes
+function drawCmp() {
+  $('cmp').innerHTML = '<tr><th>Recipe</th><th>Steps</th><th>Training loss</th><th>Validation loss</th><th>Gap</th><th>Best validation loss</th><th>Loss per character</th></tr>' +
+    RUNS.map(([k, lbl]) => { const m = S.runs[k].metrics; return `<tr class="pick ${k === run ? 'sel' : ''}" data-k="${k}"><td>${lbl}</td><td>${m.steps.toLocaleString()}</td>
+      <td>${m.final_train_loss.toFixed(3)}</td><td><b>${m.final_val_loss.toFixed(3)}</b></td><td>${(m.final_val_loss - m.final_train_loss).toFixed(3)}</td>
+      <td>${m.best_val_loss.toFixed(3)} <span style="color:var(--muted)">at ${m.best_val_step.toLocaleString()}</span></td><td>${m.final_val_loss_per_char.toFixed(3)}</td></tr>`; }).join('');
+  document.querySelectorAll('#cmp tr.pick').forEach(r => r.onclick = () => { run = r.dataset.k; sel = 0; drawRuns(); });
+}
+const L = 52, Rm = 12;
+const xAt = (s, w) => L + s / STEPS * (w - L - Rm);
+function axes(g, w, h, T, Bm, y, ticks, fmt, steps) {
+  g.fillStyle = css('--panel'); g.fillRect(L, T, w - L - Rm, h - T - Bm);
+  g.font = '12px system-ui'; g.fillStyle = css('--muted'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  ticks.forEach(v => { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w - Rm, y(v)); g.stroke(); g.fillText(fmt(v), L - 6, y(v)); });
+  if (steps) { g.textBaseline = 'top'; for (let s = 0; s <= STEPS; s += STEPS / 4) { g.textAlign = s === STEPS ? 'right' : s === 0 ? 'left' : 'center'; g.fillText(s.toLocaleString(), s === STEPS ? w - Rm : xAt(s, w), h - Bm + 6); } }
+}
+const schedule = (s, peak, warm) => s < warm ? peak * (s + 1) / warm : peak * 0.5 * (1 + Math.cos(Math.PI * (s - warm) / (STEPS - warm)));
+function drawLr() {
+  const [g, w, h] = fit($('lr'), 170), T = 8, Bm = 8, MAX = 0.002, y = v => T + (MAX - v) / MAX * (h - T - Bm);
+  axes(g, w, h, T, Bm, y, [0, 0.0005, 0.001, 0.0015, 0.002], v => v.toFixed(4), false);
+  RUNS.forEach(([k, , col]) => { g.strokeStyle = css(col); g.lineWidth = k === run ? 3.5 : 1.5; g.beginPath();
+    const m = S.runs[k].metrics;
+    for (let s = 0; s <= m.steps; s += 10) { const v = m.schedule ? (s < m.warmup ? m.learning_rate * (s + 1) / m.warmup : m.learning_rate * 0.5 * (1 + Math.cos(Math.PI * (s - m.warmup) / (m.steps - m.warmup)))) : m.learning_rate; s ? g.lineTo(xAt(s, w), y(v)) : g.moveTo(xAt(s, w), y(v)); }
+    g.stroke(); });
+  const warm = +$('wu').value, peak = +$('pk').value / 10000;
+  $('wuV').textContent = warm.toLocaleString() + ' steps'; $('pkV').textContent = peak.toFixed(4);
+  g.strokeStyle = css('--warm'); g.lineWidth = 2; g.setLineDash([6, 4]); g.beginPath();
+  for (let s = 0; s <= STEPS; s += 10) { const v = schedule(s, peak, warm); s ? g.lineTo(xAt(s, w), y(v)) : g.moveTo(xAt(s, w), y(v)); }
+  g.stroke(); g.setLineDash([]);
+}
+function drawLoss() {
+  const [g, w, h] = fit($('loss'), 270), T = 8, Bm = 28, Y0 = 1.0, Y1 = 3.0, y = v => T + (Y1 - Math.min(Math.max(v, Y0), Y1)) / (Y1 - Y0) * (h - T - Bm);
+  axes(g, w, h, T, Bm, y, [1, 1.5, 2, 2.5, 3], v => v.toFixed(1), true);
+  g.save(); g.beginPath(); g.rect(L, T, w - L - Rm, h - T - Bm); g.clip();
+  RUNS.forEach(([k, , col]) => [[2, []], [1, [2, 3]]].forEach(([idx, dash]) => {
+    g.strokeStyle = css(col); g.lineWidth = k === run ? 3.2 : 1.3; g.setLineDash(dash); g.beginPath();
+    S.runs[k].history.forEach((p, i) => i ? g.lineTo(xAt(p[0], w), y(p[idx])) : g.moveTo(xAt(p[0], w), y(p[idx]))); g.stroke();
+  }));
+  g.setLineDash([]); g.restore();
+  $('legend').innerHTML = RUNS.map(([k, lbl, col]) => `<span><i class="sw" style="background:var(${col})"></i>${lbl}</span>`).join('') +
+    (S.runs.constant_high ? '<span>Constant 0.001 stays above the top of this chart.</span>' : '');
+}
+
+// ---------------------------------------------------------------- dropout
+const VALS = Array.from({ length: 64 }, (_, i) => 0.3 + 0.7 * Math.abs(Math.sin(i * 12.9898) * 43758.5453 % 1));
+let training = true, dropped = new Set();
+function redrop() { const p = +$('dp').value / 100; dropped = new Set(VALS.map((_, i) => i).filter(() => Math.random() < p)); }
+function drawDrop() {
+  const p = +$('dp').value / 100; $('dpV').textContent = (p * 100).toFixed(0) + '%';
+  $('mTrain').classList.toggle('on', training); $('mEval').classList.toggle('on', !training);
+  $('next').disabled = !training;
+  let sum = 0;
+  $('cells').innerHTML = VALS.map((v, i) => {
+    if (training && dropped.has(i)) return '<div class="off">0</div>';
+    const out = training ? v / (1 - p) : v; sum += out;
+    return `<div style="background:color-mix(in srgb, var(--accent) ${Math.min(100, out * 60).toFixed(0)}%, var(--panel))">${out.toFixed(1)}</div>`;
+  }).join('');
+  const base = VALS.reduce((a, b) => a + b, 0);
+  $('dpNote').textContent = training ? `${dropped.size} of 64 switched off this step. Sum of all cells: ${sum.toFixed(1)} (without dropout: ${base.toFixed(1)}).`
+    : `Dropout is off when measuring the loss or writing text: all 64 numbers are used, unscaled.`;
+}
+$('dp').oninput = () => { redrop(); drawDrop(); };
+$('next').onclick = () => { redrop(); drawDrop(); };
+$('mTrain').onclick = () => { training = true; drawDrop(); };
+$('mEval').onclick = () => { training = false; drawDrop(); };
+
+// ---------------------------------------------------------------- sizes
+function drawSizes() {
+  const m = S.runs[run].metrics, s4 = { name: 'Stage 4', params: 1350144, emb: 524288, pos: 32768, loss: 0.568, shape: '4 blocks, 128 numbers, 4,096 tokens' };
+  const s5 = { name: 'Stage 5', params: m.parameters, emb: m.embedding_parameters, pos: m.context * m.d, loss: m.final_val_loss_per_char, shape: `${m.layers} blocks, ${m.d} numbers, ${m.vocab.toLocaleString()} tokens` };
+  const row = s => `<div class="size"><span><b>${s.name}</b><br><span class="note">${s.shape}</span></span>
+    <div class="track" style="width:${Math.max(4, s.params / s5.params * 100).toFixed(1)}%"><i style="width:${(s.emb / s.params * 100).toFixed(1)}%;background:var(--warm)"></i><i style="width:${(s.pos / s.params * 100).toFixed(1)}%;background:var(--teal)"></i><i style="flex:1;background:var(--accent)"></i></div>
+    <span class="n">${s.params.toLocaleString()} numbers<br>${s.loss.toFixed(3)} loss per character</span></div>`;
+  $('sizes').innerHTML = row(s4) + row(s5) + `<p class="note legend" style="margin:8px 0 0"><span><i class="sw" style="background:var(--warm)"></i>token table</span><span><i class="sw" style="background:var(--teal)"></i>position table</span><span><i class="sw" style="background:var(--accent)"></i>blocks</span>
+    Bar length is the model size. Stage 5's loss is for the run selected above (${label(run)}). Loss per character lets the two vocabularies be compared.</p>`;
+}
+
+// ---------------------------------------------------------------- read / write
+function drawRead() {
+  const rd = S.runs[run].reading;
+  $('rName').textContent = label(run); $('sName').textContent = label(run);
+  $('read').innerHTML = rd.tokens.map((t, i) => {
+    const a = Math.min(0.85, -Math.log(Math.max(rd.p[i], 1e-4)) / 7);
+    return `<span data-i="${i}" class="${i === sel ? 'sel' : ''}" style="background:color-mix(in srgb, var(--coral) ${(a * 100).toFixed(0)}%, transparent)">${esc(t === '\n' ? '\u21B5' : t)}</span>` + (t === '\n' ? '\n' : '');
+  }).join('');
+  document.querySelectorAll('#read span').forEach(s => s.onclick = () => { sel = +s.dataset.i; drawRead(); });
+  const before = rd.tokens.slice(Math.max(0, sel - 6), sel).join(''), avg = rd.p.reduce((a, b) => a + b, 0) / rd.p.length;
+  $('guessTitle').innerHTML = `After <code>${esc(vis(sel ? '\u2026' + before : '(start of story)'))}</code> the real next token is <code>${esc(vis(rd.tokens[sel]))}</code>. The model gave it ${pct(rd.p[sel])} (average over the passage: ${pct(avg)}). Its top guesses:`;
+  const top = rd.top[sel], mx = top[0][1];
+  $('guess').innerHTML = top.map(([t, p]) => `<div class="bar ${t === rd.tokens[sel] ? 'hit' : ''}"><span class="t">${esc(vis(t))}</span>
+    <div class="track"><div class="fill" style="width:${(p / mx * 100).toFixed(1)}%"></div></div><span class="n">${pct(p)}</span></div>`).join('');
+  $('sample').textContent = S.runs[run].sample.join('').replace(/<\|endoftext\|>/g, '\n\n[end of story: the model produced the end token and started a new one]\n\n');
+}
+function drawRuns() { drawCmp(); drawLr(); drawLoss(); drawSizes(); drawRead(); }
+$('wu').oninput = drawLr; $('pk').oninput = drawLr;
+const all = () => { drawRuns(); drawDrop(); };
+window.addEventListener('resize', all);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', all);
+redrop(); all();
+</script>
+</body>
+</html>

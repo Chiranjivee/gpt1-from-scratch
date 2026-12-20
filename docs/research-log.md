@@ -2,6 +2,47 @@
 
 Dated notes: what we looked into, what we learned, what we decided. Newest first.
 
+## 2026-12-20: Stage 5, a small GPT
+
+**Tried**
+
+- Wrote `code/stage5_small_gpt/train.py`: 6 blocks, 384 numbers per token, 6 heads, vocabulary 8,192 (13,890,816 parameters), with a warmup + cosine learning-rate schedule, dropout in GPT-1's three places, and mixed precision. Stage 4's tokenizer code is reused; the first 4,015 merges are the same.
+- Trained the model with four recipes, 4,000 steps of 64 &times; 256 tokens each (the failing one stopped at 1,000).
+- Built the [small GPT visual](interactive/small-gpt.html) (schedules, dropout demo, stage 4 against stage 5) and the [Stage 5 page](stages/stage5-small-gpt.md).
+
+**Result**
+
+| Recipe | Train loss | Validation loss | Per character |
+|---|---|---|---|
+| Constant 0.0003 | 1.707 | 1.769 | 0.437 |
+| Constant 0.001 (1,000 steps) | 5.837 | 5.853 | 1.446 |
+| Warmup + cosine, peak 0.001 | 1.507 | 1.610 | 0.398 |
+| Warmup + cosine + dropout 0.1 | 1.594 | 1.660 | 0.410 |
+
+Sample (warmup + cosine): `The big bird and the little bird became friends. They played in the sky together every day.`
+
+**Learned**
+
+- Warmup decides whether the model trains at all. At 0.001 without warmup the loss sticks at 5.85 (frequency guessing scores 5.83); with 300 warmup steps the same rate gives the best model.
+- The schedule beats the safe constant rate by 0.16.
+- Dropout narrowed the train/validation gap (0.102 to 0.066) but made validation loss slightly worse (1.660 against 1.610). The runs only pass over the data 2.6 times, so there is little memorizing to prevent yet.
+- Loss per character fell from 0.568 (stage 4) to 0.398, and stories went from grammatical nonsense to mostly coherent. Not a clean size comparison: vocabulary, recipe and step count changed too.
+- A block's size grows with the square of the width: one stage 5 block is larger than the whole stage 4 model.
+
+**Problems hit**
+
+- The GPU was throttled for the whole of every run: 2.0 steps/s against 8.0 for the first 200 steps on a cool GPU. Each run took 33 minutes instead of about 8.
+
+**Open questions**
+
+- Does dropout win with more passes over the data? The gap without it is still growing (0.034, 0.069, 0.102 at steps 1,000, 2,000, 4,000).
+- What is this laptop's sustained speed with better cooling or the performance power mode? Needed for stage 6.
+- Still open: seed-to-seed spread; LayerNorm at depth; the tying gap in a larger model.
+
+**Next**
+
+- Stage 6: build GPT-1 at full size, time it without training it, and estimate training time on this laptop and on other hardware, including a Mac Studio (M5 Max, 128 GB).
+
 ## 2026-12-20: Stage 4, word pieces and TinyStories
 
 **Tried**

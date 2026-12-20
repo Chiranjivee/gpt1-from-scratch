@@ -15,6 +15,7 @@ A visual research wiki. The goal: train a **small model that works the same way 
 - **[Stage 2: one attention layer](stages/stage2-single-attention.md)**: a real trained attention head you can run on your own text.
 - **[Stage 3: the full transformer block](stages/stage3-full-block.md)**: residual, feed-forward, LayerNorm, heads and layers added one at a time, each one measured.
 - **[Stage 4: word pieces and TinyStories](stages/stage4-bpe-tinystories.md)**: a BPE tokenizer written from scratch, and the same model trained on characters and on word pieces.
+- **[Stage 5: a small GPT](stages/stage5-small-gpt.md)**: 13.9 million parameters, trained four ways to show what warmup, learning-rate decay and dropout each do.
 - **[Interactive lab](interactive/index.md)**: tokenizer, attention, forward pass, model designer and training visuals.
 - **[GPT-1 architecture](gpt1/architecture.md)**: every matrix and its parameter count.
 - **[Design decisions](gpt1/design-decisions.md)**: why 12 layers, 768 wide, 512 tokens, 40,000 merges.

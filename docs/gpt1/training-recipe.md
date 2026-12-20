@@ -20,6 +20,8 @@
 <iframe class="viz-frame" src="../interactive/training.html" height="1060" loading="lazy" title="Gradient descent and the learning-rate schedule"></iframe>
 <p class="viz-link"><a href="../interactive/training.html">Open the training visual in its own tab</a></p>
 
+[Stage 5](../stages/stage5-small-gpt.md) tests warmup, cosine decay and dropout on our own 13.9M-parameter model, one at a time.
+
 ## One training step
 
 1. Take a batch: 64 slices of 512 tokens from the books.

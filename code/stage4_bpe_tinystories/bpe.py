@@ -25,6 +25,7 @@ DATA = HERE / "data"                       # not in git
 URL = "https://huggingface.co/datasets/roneneldan/TinyStories/resolve/main/TinyStoriesV2-GPT4-"
 TRAIN_BYTES = 100 * 2**20                  # only the first 100 MB of the 2.2 GB training file
 MAX_VOCAB = 4096                           # learn enough merges for the biggest vocabulary we use
+TOKENIZER_FILE = "tokenizer.json"          # where the merges are saved (stage 5 learns a bigger set)
 MIN_CHAR_COUNT = 20                        # characters seen fewer times than this become <unk>
 UNK, EOT = "<unk>", "<|endoftext|>"        # two special tokens: "unknown character" and "story ends"
 
@@ -109,7 +110,7 @@ def train_bpe():
                 where[pair].add(i)
         del pair_counts[best]
 
-    (DATA / "tokenizer.json").write_text(json.dumps({
+    (DATA / TOKENIZER_FILE).write_text(json.dumps({
         "chars": chars, "merges": merges,
         "unique_words": len(word_counts), "total_words": sum(word_counts.values()),
         "top_words": word_counts.most_common(4000),                  # for the wiki visual
@@ -128,7 +129,7 @@ class Tokenizer:
     """
 
     def __init__(self, vocab_size):
-        saved = json.loads((DATA / "tokenizer.json").read_text(encoding="utf-8"))
+        saved = json.loads((DATA / TOKENIZER_FILE).read_text(encoding="utf-8"))
         chars, merges = saved["chars"], saved["merges"]
         n_merges = 0 if vocab_size == "chars" else int(vocab_size) - 2 - len(chars)
         self.vocab = [UNK, EOT] + chars + [a + b for a, b, _ in merges[:n_merges]]   # id -> text
