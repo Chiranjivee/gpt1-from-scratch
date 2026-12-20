@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Embeddings + a small network</title>
+<link rel="stylesheet" href="lab.css">
+<style>
+  canvas { display: block; width: 100%; }
+  h2 { font-size: 16px; font-weight: 600; margin: 18px 0 4px; }
+  .step { font-weight: 600; margin: 12px 0 4px; font-size: 14px; }
+  .step span { font-weight: 400; color: var(--muted); }
+  .key { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--warm-soft); color: var(--warm); padding: 1px 6px; border-radius: 5px; font-weight: 600; }
+  #txt { width: 100%; height: 76px; resize: vertical; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  #ctxChips .chip { font-size: 15px; padding: 4px 9px; }
+  .bar { display: grid; grid-template-columns: 28px 1fr 60px; gap: 8px; align-items: center; margin: 3px 0; font-size: 13px; }
+  .bar .track { background: var(--bg); border-radius: 4px; height: 14px; overflow: hidden; }
+  .bar .fill { background: var(--accent); height: 100%; border-radius: 4px; }
+  .bar .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  #map { cursor: pointer; background: var(--panel); border-radius: 10px; }
+  .legend span { margin-right: 14px; white-space: nowrap; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; margin-right: 5px; }
+  .sw { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 5px; }
+</style>
+</head>
+<body>
+<h1>Embeddings + a small network</h1>
+<p class="sub">Stage 1 replaces the bigram table with two things: a list of 32 learned numbers for every character (its embedding), and a small network that reads the embeddings of the last few characters. This page runs the real trained model in your browser.</p>
+
+<div class="panel">
+  <div class="row"><label>The model sees the last</label>
+    <button data-c="1">1 character</button>
+    <button data-c="3">3 characters</button>
+    <button data-c="8">8 characters</button>
+  </div>
+</div>
+<div class="grid">
+  <div class="metric"><div class="l">Validation loss</div><div class="v" id="mLoss"></div></div>
+  <div class="metric"><div class="l">Like choosing among</div><div class="v" id="mPpl"></div></div>
+  <div class="metric"><div class="l">Numbers in the model</div><div class="v" id="mPar"></div></div>
+</div>
+
+<h2>Run the model</h2>
+<div class="panel">
+  <textarea id="txt" spellcheck="false">To be, or not to b</textarea>
+  <div class="row">
+    <button class="primary" id="roll">Sample next character</button>
+    <button id="roll50">Sample 50</button>
+    <button id="reset">Reset</button>
+    <span class="note">Type anything; the model only reads the end of it.</span>
+  </div>
+
+  <div class="step">1. The last characters <span id="s1"></span></div>
+  <div id="ctxChips"></div>
+
+  <div class="step">2. Look up each character's 32 numbers and lay them side by side <span id="s2"></span></div>
+  <canvas id="embStrip"></canvas>
+
+  <div class="step">3. Hidden layer <span>(multiply by a matrix, add a bias, squash into &minus;1..1: 64 numbers)</span></div>
+  <canvas id="hidStrip"></canvas>
+  <p class="note legend" style="margin:6px 0 0">
+    <span><i class="dot" style="background:var(--accent);border-radius:2px"></i>positive</span>
+    <span><i class="dot" style="background:var(--coral);border-radius:2px"></i>negative</span>
+    <span>stronger colour = further from 0</span>
+  </p>
+
+  <div class="step">4. Output layer <span>(another matrix: 65 scores, then softmax)</span>: the most likely next characters</div>
+  <div id="bars"></div>
+  <p class="note" style="margin:8px 0 0">Try this: with "To be, or not to b", switch between 1 and 3 characters. With 1, the model only knows the last letter is "b". With 3 it sees "o b" and can do much better.</p>
+</div>
+
+<h2>The embedding map</h2>
+<div class="panel">
+  <div class="row"><label for="snap">Training step</label>
+    <input type="range" id="snap" min="0" max="0" step="1" value="0">
+    <span class="val" id="snapV"></span>
+    <button id="play">Play</button>
+  </div>
+</div>
+<canvas id="map"></canvas>
+<p class="note legend">
+  <span><i class="dot" style="background:var(--warm)"></i>lowercase vowels</span>
+  <span><i class="dot" style="background:var(--accent)"></i>lowercase consonants</span>
+  <span><i class="dot" style="background:var(--purple)"></i>capitals</span>
+  <span><i class="dot" style="background:var(--teal)"></i>punctuation, space, line break</span>
+</p>
+<p class="note">Every character is a point in a 32-dimensional space. A screen has 2, so this map keeps the 2 directions in which the trained embeddings differ most; a lot is hidden. Characters the model treats alike end up near each other. Click a character to select it. Good ones to try: the comma (its neighbours are the other punctuation marks) and t (closest to T). A few rare characters sit far outside the frame and are drawn at its edge.</p>
+<div class="panel">
+  <div style="font-weight:600;margin-bottom:6px">Closest to <span class="key" id="selKey"></span> using all 32 numbers (after training)</div>
+  <div id="nbrs"></div>
+  <div class="step">Its 32 numbers</div>
+  <canvas id="selStrip"></canvas>
+</div>
+
+<h2>Validation loss by context size</h2>
+<canvas id="loss"></canvas>
+<p class="note legend">
+  <span><i class="sw" style="background:var(--teal)"></i>1 character</span>
+  <span><i class="sw" style="background:var(--accent)"></i>3 characters</span>
+  <span><i class="sw" style="background:var(--purple)"></i>8 characters</span>
+  <span><i class="sw" style="background:var(--muted)"></i>dashed: stage 0, the counted bigram table</span>
+</p>
+<p class="note">Across: the training step (early steps stretched out). Up: loss on text the model never trained on. The thick line is the model selected at the top.</p>
+
+<script src="embeddings-mlp-data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const S = window.STAGE1, chars = S.chars, V = chars.length;
+const show = c => c === '\n' ? '\u21B5' : c === ' ' ? '\u23B5' : c;
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const pct = p => p >= 0.0995 ? (p * 100).toFixed(0) + '%' : p >= 0.001 ? (p * 100).toFixed(1) + '%' : '<0.1%';
+const START = 'To be, or not to b';
+const BIGRAM_VAL = 2.4819;       // stage 0, counted table
+
+let C = 3, run = S.runs[3], snap = run.map.length - 1, sel = chars.indexOf(','), timer = null;
+
+function fit(c, h) {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth;
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.height = h + 'px';
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [g, w, h];
+}
+
+// The model, exactly as in train.py: look up, lay side by side, hidden layer, output layer.
+function forward(ids) {
+  const D = run.metrics.embed_dim, H = run.metrics.hidden, n = ids.length * D;
+  const e = new Float32Array(n);
+  ids.forEach((id, i) => { for (let k = 0; k < D; k++) e[i * D + k] = run.E[id * D + k]; });
+  const h = new Float32Array(H);
+  for (let j = 0; j < H; j++) { let s = run.b1[j]; for (let k = 0; k < n; k++) s += run.W1[j * n + k] * e[k]; h[j] = Math.tanh(s); }
+  const logits = new Float32Array(V);
+  for (let v = 0; v < V; v++) { let s = run.b2[v]; for (let j = 0; j < H; j++) s += run.W2[v * H + j] * h[j]; logits[v] = s; }
+  const m = Math.max(...logits), ex = Array.from(logits, l => Math.exp(l - m)), z = ex.reduce((a, b) => a + b, 0);
+  return { e, h, p: ex.map(x => x / z) };
+}
+// The last C characters of the text box. Unknown characters are skipped; a short text is padded with spaces.
+function contextIds() {
+  const known = [...$('txt').value].filter(ch => chars.includes(ch));
+  while (known.length < C) known.unshift(' ');
+  return known.slice(-C).map(ch => chars.indexOf(ch));
+}
+
+// A row of numbers as coloured cells: blue = positive, red = negative.
+function strip(c, values, scale, groups, h) {
+  const [g, w] = fit(c, h);
+  const per = values.length / groups, gap = groups > 1 ? 6 : 0, cw = (w - gap * (groups - 1)) / values.length;
+  const pos = css('--accent'), neg = css('--coral');
+  g.fillStyle = css('--bg'); g.fillRect(0, 0, w, h);
+  for (let i = 0; i < values.length; i++) {
+    const x = i * cw + Math.floor(i / per) * gap;
+    g.globalAlpha = Math.min(1, Math.abs(values[i]) / scale);
+    g.fillStyle = values[i] >= 0 ? pos : neg;
+    g.fillRect(x, 0, Math.max(cw - (cw > 4 ? 1 : 0), 0.6), h);
+  }
+  g.globalAlpha = 1;
+}
+
+function drawRun() {
+  const ids = contextIds(), out = forward(ids);
+  $('s1').textContent = C === 1 ? '(just one, like the bigram model)' : `(${C} of them)`;
+  $('s2').textContent = `(${C} \u00D7 32 = ${C * 32} numbers)`;
+  $('ctxChips').innerHTML = ids.map(i => `<span class="chip">${esc(show(chars[i]))}</span>`).join('');
+  strip($('embStrip'), out.e, 2, C, 30);
+  strip($('hidStrip'), out.h, 1, 1, 30);
+  const order = out.p.map((p, i) => i).sort((a, b) => out.p[b] - out.p[a]).slice(0, 8);
+  $('bars').innerHTML = order.map(i => `<div class="bar"><span class="mono">${esc(show(chars[i]))}</span>
+    <div class="track"><div class="fill" style="width:${(out.p[i] / out.p[order[0]] * 100).toFixed(1)}%"></div></div>
+    <span class="n">${pct(out.p[i])}</span></div>`).join('');
+  return out.p;
+}
+function roll() {
+  const p = forward(contextIds()).p, u = Math.random();
+  let acc = 0, pick = V - 1;
+  for (let i = 0; i < V; i++) { acc += p[i]; if (u < acc) { pick = i; break; } }
+  $('txt').value += chars[pick];
+}
+$('roll').onclick = () => { roll(); drawRun(); $('txt').scrollTop = 1e6; };
+$('roll50').onclick = () => { for (let i = 0; i < 50; i++) roll(); drawRun(); $('txt').scrollTop = 1e6; };
+$('reset').onclick = () => { $('txt').value = START; drawRun(); };
+$('txt').oninput = drawRun;
+
+const group = ch => 'aeiou'.includes(ch) ? '--warm' : /[a-z]/.test(ch) ? '--accent' : /[A-Z]/.test(ch) ? '--purple' : '--teal';
+let mapPts = [];
+function drawMap() {
+  const [g, w, h] = fit($('map'), 420);
+  // One frame for all steps, so points move, not the view. The frame ignores the few most
+  // extreme points (rare characters like "3"), which are drawn at the edge instead.
+  const fin = run.map[run.map.length - 1].xy, span = k => {
+    const v = chars.map((c, i) => fin[2 * i + k]).sort((a, b) => a - b), lo = v[3], hi = v[V - 4], pad = (hi - lo) * 0.25;
+    return [lo - pad, hi + pad];
+  };
+  const [x0, x1] = span(0), [y0, y1] = span(1), clamp = t => Math.max(0, Math.min(1, t));
+  const P = 22, xy = run.map[snap].xy;
+  g.font = '600 14px ui-monospace, Consolas, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  mapPts = [];
+  for (let i = 0; i < V; i++) {
+    const x = P + clamp((xy[2 * i] - x0) / (x1 - x0)) * (w - 2 * P), y = P + clamp((y1 - xy[2 * i + 1]) / (y1 - y0)) * (h - 2 * P);
+    mapPts.push([x, y]);
+    if (i === sel) { g.fillStyle = css('--warm-soft'); g.strokeStyle = css('--warm'); g.lineWidth = 2; g.beginPath(); g.arc(x, y, 12, 0, 7); g.fill(); g.stroke(); }
+    g.fillStyle = css(group(chars[i])); g.fillText(show(chars[i]), x, y);
+  }
+  $('snapV').textContent = 'step ' + run.map[snap].step.toLocaleString();
+}
+$('map').onclick = e => {
+  const r = $('map').getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = -1, bd = 18 * 18;
+  mapPts.forEach(([x, y], i) => { const d = (x - mx) ** 2 + (y - my) ** 2; if (d < bd) { bd = d; best = i; } });
+  if (best >= 0) { sel = best; drawMap(); drawSel(); }
+};
+// Cosine similarity: do two vectors point the same way? 1 = same direction, 0 = unrelated.
+function drawSel() {
+  const D = run.metrics.embed_dim, vec = i => run.E.slice(i * D, i * D + D);
+  const dot = (a, b) => a.reduce((s, v, k) => s + v * b[k], 0);
+  const a = vec(sel), na = Math.sqrt(dot(a, a));
+  const sims = chars.map((ch, i) => { const b = vec(i); return [i, dot(a, b) / (na * Math.sqrt(dot(b, b)))]; })
+    .filter(([i]) => i !== sel).sort((p, q) => q[1] - p[1]).slice(0, 6);
+  $('selKey').textContent = show(chars[sel]);
+  $('nbrs').innerHTML = sims.map(([i, s]) => `<span class="chip" style="color:var(${group(chars[i])})">${esc(show(chars[i]))}</span><span class="note" style="margin-right:10px">${s.toFixed(2)}</span>`).join('');
+  strip($('selStrip'), a, 2, 1, 26);
+}
+
+function drawLoss() {
+  const [g, w, h] = fit($('loss'), 250);
+  const L = 44, R = 12, T = 12, Bm = 30, steps = run.metrics.steps, Y0 = 1.7, Y1 = 2.7;
+  const x = s => L + Math.sqrt(s / steps) * (w - L - R), y = v => T + (Y1 - Math.min(v, Y1)) / (Y1 - Y0) * (h - T - Bm);
+  g.fillStyle = css('--panel'); g.fillRect(L, T, w - L - R, h - T - Bm);
+  g.font = '12px system-ui'; g.fillStyle = css('--muted'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let v = 1.8; v <= 2.61; v += 0.2) { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w - R, y(v)); g.stroke(); g.fillText(v.toFixed(1), L - 6, y(v)); }
+  g.textBaseline = 'top';
+  [0, 100, 1000, 3000, 10000, steps].forEach(s => { g.textAlign = s === steps ? 'right' : 'center'; g.fillText(s.toLocaleString(), s === steps ? w - R : x(s), h - Bm + 6); });
+  g.strokeStyle = css('--muted'); g.lineWidth = 1.2; g.setLineDash([7, 5]);
+  g.beginPath(); g.moveTo(L, y(BIGRAM_VAL)); g.lineTo(w - R, y(BIGRAM_VAL)); g.stroke(); g.setLineDash([]);
+  g.save(); g.beginPath(); g.rect(L, T, w - L - R, h - T - Bm); g.clip();
+  [[1, '--teal'], [3, '--accent'], [8, '--purple']].forEach(([c, col]) => {
+    g.strokeStyle = css(col); g.lineWidth = c === C ? 3.5 : 1.5; g.beginPath();
+    S.runs[c].history.forEach((p, i) => i ? g.lineTo(x(p[0]), y(p[2])) : g.moveTo(x(p[0]), y(p[2])));
+    g.stroke();
+  });
+  g.restore();
+}
+
+function render() {
+  document.querySelectorAll('[data-c]').forEach(b => b.classList.toggle('on', +b.dataset.c === C));
+  const l = run.metrics.final_val_loss;
+  $('mLoss').textContent = l.toFixed(3);
+  $('mPpl').textContent = Math.exp(l).toFixed(1) + ' characters';
+  $('mPar').textContent = run.metrics.parameters.toLocaleString();
+  $('snap').max = run.map.length - 1; $('snap').value = snap;
+  drawRun(); drawMap(); drawSel(); drawLoss();
+}
+function stop() { clearInterval(timer); timer = null; $('play').textContent = 'Play'; }
+document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { stop(); C = +b.dataset.c; run = S.runs[C]; snap = run.map.length - 1; render(); });
+$('snap').oninput = e => { snap = +e.target.value; drawMap(); };
+$('play').onclick = () => {
+  if (timer) return stop();
+  snap = 0; $('snap').value = 0; drawMap(); $('play').textContent = 'Stop';
+  timer = setInterval(() => { if (snap >= run.map.length - 1) return stop(); snap++; $('snap').value = snap; drawMap(); }, 900);
+};
+window.addEventListener('resize', render);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
+render();
+</script>
+</body>
+</html>

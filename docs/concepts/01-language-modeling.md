@@ -40,4 +40,4 @@ Perplexity is \(e^{\text{loss}}\): roughly, "the model is as unsure as if it wer
 
 ## Try it
 
-Stage 0 of the [roadmap](../roadmap.md) is a bigram model: a table of how often each character follows each other one. It already has a loss, can generate text, and shows the whole training loop with nothing else in the way.
+[Stage 0](../stages/stage0-bigram.md) of the [roadmap](../roadmap.md) is a bigram model: a table of how often each character follows each other one. It already has a loss, can generate text, and shows the whole training loop with nothing else in the way.

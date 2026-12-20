@@ -7,8 +7,8 @@ Each stage adds **one idea** to the previous one, so when something improves (or
 
 | Stage | What's new | Shape | Parameters | Data | Question it answers |
 |---|---|---|---|---|---|
-| 0. Bigram | Next-token prediction, loss, sampling | a 65 &times; 65 table | 4K | Tiny Shakespeare (characters) | What does "predict the next token" mean? |
-| 1. Embeddings + MLP | Learned vectors instead of counts | d = 32, a few previous characters | about 10K | Tiny Shakespeare | Why turn tokens into vectors? |
+| [0. Bigram](stages/stage0-bigram.md) | Next-token prediction, loss, sampling | a 65 &times; 65 table | 4K | Tiny Shakespeare (characters) | What does "predict the next token" mean? |
+| [1. Embeddings + MLP](stages/stage1-embeddings-mlp.md) | Learned vectors instead of counts | d = 32, hidden 64, 3 previous characters (also 1 and 8) | 12.5K | Tiny Shakespeare | Why turn tokens into vectors? |
 | 2. One attention layer | Q, K, V, masking, softmax | 1 layer, d = 64, 1 head, context 128 | 62K | Tiny Shakespeare | How does a token pick what to look at? |
 | 3. Full transformer blocks | Multi-head, feed-forward, residual, LayerNorm | 2 layers, d = 64, 4 heads | 112K | Tiny Shakespeare | Why does a block have all these parts? |
 | 4. Real tokenizer | BPE tokens, bigger dataset | 4 layers, d = 128, 4 heads, context 256, vocab 4,096 | 1.35M | TinyStories | What changes when tokens are word pieces? |

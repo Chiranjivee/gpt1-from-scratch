@@ -2,6 +2,74 @@
 
 Dated notes: what we looked into, what we learned, what we decided. Newest first.
 
+## 2026-12-19: Stage 1, embeddings + MLP
+
+**Tried**
+
+- Wrote `code/stage1_embeddings_mlp/train.py`: a 65 &times; 32 embedding table, the last few characters' embeddings laid side by side, a 64-wide tanh hidden layer, then 65 scores. Same data, loss, loop and sampling as stage 0. 20,000 steps of 4,096 examples, Adam at 0.003.
+- Ran it with 1, 3 and 8 characters of context, to separate "table became a network" from "the model sees more".
+- Built the [embeddings visual](interactive/embeddings-mlp.html) (it runs the trained weights in the browser) and the [Stage 1 page](stages/stage1-embeddings-mlp.md).
+
+**Result**
+
+| Context | Parameters | Train loss | Validation loss | Steps/s | Peak GPU memory |
+|---|---|---|---|---|---|
+| 1 | 8,417 | 2.456 | 2.487 | 667 | 75 MB |
+| 3 | 12,513 | 1.689 | 1.867 | 667 | 93 MB |
+| 8 | 22,753 | 1.603 | 1.822 | 644 | 135 MB |
+
+About 30 s of training per run, 2.7M characters/s.
+
+Sample (context 3): `My good to Nor'd say hou and a so uncomman triunce,`
+Sample (context 8): `How to tronce, knath for ten black of our onfend time might this dust with.`
+
+**Learned**
+
+- With 1 character of context the network matches the bigram table (2.487 against 2.488): embeddings alone add nothing, context does.
+- 1 to 3 characters is a big step (2.49 to 1.87). 3 to 8 is a small one (1.87 to 1.82) at nearly double the parameters.
+- Embedding neighbours make some sense: comma is closest to `; : ? ! .`, and `t` to `T`. Vowels group only weakly.
+- The train/validation gap grew from 0.03 to about 0.2.
+
+**Open questions**
+
+- Is the small gain from 8 characters due to the 64-wide hidden layer, or to laying vectors side by side? Test: `HIDDEN = 256` with context 8.
+- How much of the train/validation gap is because the validation text is a different play? Test: a random split.
+
+**Next**
+
+- Stage 2: one attention layer (d = 64, 1 head, context 128).
+
+## 2026-12-19: Stage 0, the bigram model
+
+**Tried**
+
+- Set up the repo: git, `mkdocs.yml`, the GitHub Pages workflow, and a `.venv` with Python 3.12.10 and PyTorch 2.11.0 + CUDA 12.8.
+- Wrote `code/stage0_bigram/train.py`: a 65 &times; 65 table of logits trained on Tiny Shakespeare characters. Adam, learning rate 0.03, 4,096 random (current, next) pairs per step, 3,000 steps, 90/10 train/validation split.
+- Built the [bigram table visual](interactive/bigram.html) and the [Stage 0 page](stages/stage0-bigram.md).
+
+**Result**
+
+| | |
+|---|---|
+| Loss at step 0 | 4.174 (= ln 65, as expected for an all-zero table) |
+| Train / validation loss at step 3,000 | 2.455 / 2.488 |
+| Counted table (no training), train / validation | 2.455 / 2.482 |
+| Speed | about 1,100 steps/s, 4.5M characters/s; 2.7 s of training |
+| Peak GPU memory | 514 MB, nearly all from measuring the loss on the full text in one go |
+
+Sample: `He t dlyong ho ndrkeloiomnte fe, orsthy bens: / IABANged avendesithacest g. / Wigof th I sar Tham me,`
+
+**Learned**
+
+- Gradient descent from an all-zero table ends at almost exactly the table you get by counting pairs (train loss 2.4549 against 2.4546). Counting is the best a bigram model can do, so this confirms the training loop is right.
+- Most of the learning happens in the first 300 steps. After that the validation loss wobbles between 2.485 and 2.490 because each step sees a random batch.
+- About 2.45 is the floor for one character of context. Lower loss needs more context, not more training.
+- The GPU is not the limit at this size: the model is 17 KB.
+
+**Next**
+
+- Stage 1: embeddings + a small MLP over a few previous characters. (Done the same day: see the entry above.)
+
 ## 2026-12-19: Starting the wiki
 
 **Questions we started from**

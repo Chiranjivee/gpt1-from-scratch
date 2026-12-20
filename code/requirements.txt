@@ -1,0 +1,4 @@
+# Install torch first, from the CUDA index (see code/README.md):
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+torch>=2.11
+matplotlib>=3.9

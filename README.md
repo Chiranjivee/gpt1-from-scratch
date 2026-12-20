@@ -2,7 +2,7 @@
 
 A visual research wiki for understanding **every step** between a tiny toy language model and OpenAI's GPT-1 (2018, 117M parameters): the design decisions, the dataset decisions, how the layers are built, what the weights are, and how the model scales.
 
-> Status: research and visuals first. Training code comes later, in [`code/`](code/README.md).
+> Status: stages 0 (bigram) and 1 (embeddings + MLP) are built and run. Code for each stage is in [`code/`](code/README.md).
 
 ## How to read it
 
@@ -19,13 +19,14 @@ A visual research wiki for understanding **every step** between a tiny toy langu
 docs/
   index.md                 start here
   roadmap.md               the 7-stage path from a bigram model to GPT-1
+  stages/                  one page per stage we have built and run
   concepts/                language modeling, tokens, embeddings, attention, blocks
   gpt1/                    architecture, design decisions, dataset, weights, training recipe
   scaling/                 tiny -> GPT-1, and what fits on my laptop
   interactive/             self-contained HTML visuals (no install, no internet needed)
   reference/               glossary and sources
   research-log.md          dated notes of what we learned and decided
-code/                      sample code (later)
+code/                      one folder per stage (stages 0 and 1 are done)
 ```
 
 ## Publishing to GitHub Pages

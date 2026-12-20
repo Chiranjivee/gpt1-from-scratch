@@ -1,0 +1,21 @@
+{
+  "stage": "1 embeddings + MLP",
+  "device": "cuda",
+  "gpu": "NVIDIA GeForce RTX 3080 Laptop GPU",
+  "context": 1,
+  "embed_dim": 32,
+  "hidden": 64,
+  "parameters": 8417,
+  "vocab": 65,
+  "batch_size": 4096,
+  "steps": 20000,
+  "learning_rate": 0.003,
+  "uniform_loss": 4.174387269895637,
+  "final_train_loss": 2.455570822340273,
+  "final_val_loss": 2.4870503534638106,
+  "best_val_loss": 2.484776765301823,
+  "train_seconds": 29.973050696076825,
+  "steps_per_second": 667.2660785449444,
+  "chars_per_second": 2733121.8577200924,
+  "peak_gpu_memory_mb": 75.11279296875
+}

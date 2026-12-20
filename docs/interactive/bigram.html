@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The bigram table</title>
+<link rel="stylesheet" href="lab.css">
+<style>
+  canvas { display: block; width: 100%; }
+  #heatWrap { max-width: 660px; margin: 0 auto; }
+  #heat { cursor: crosshair; }
+  #hover { min-height: 22px; text-align: center; }
+  h2 { font-size: 16px; font-weight: 600; margin: 18px 0 4px; }
+  .key { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--warm-soft); color: var(--warm); padding: 1px 6px; border-radius: 5px; font-weight: 600; }
+  .bar { display: grid; grid-template-columns: 28px 1fr 150px; gap: 8px; align-items: center; margin: 3px 0; font-size: 13px; }
+  .bar .track { background: var(--bg); border-radius: 4px; height: 14px; overflow: hidden; }
+  .bar .fill { background: var(--accent); height: 100%; border-radius: 4px; }
+  .bar .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  #out { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-height: 96px; max-height: 190px; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 14px; }
+  #out .last { background: var(--warm-soft); color: var(--warm); outline: 2px solid var(--warm); border-radius: 3px; }
+  #out .seed { color: var(--muted); }
+  .legend span { margin-right: 14px; white-space: nowrap; }
+  .sw { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 5px; }
+</style>
+</head>
+<body>
+<h1>The bigram table: which character follows which?</h1>
+<p class="sub">The whole stage-0 model is this one 65 &times; 65 table. Each row is a current character; each cell says how likely one particular character is to come next. Stronger colour = more likely. Hover a cell to read it, click a row to select that character.</p>
+
+<div class="panel">
+  <div class="row"><label>Where the table comes from</label>
+    <button id="srcCount">Counted from the text</button>
+    <button id="srcTrain" class="on">Learned by training</button>
+  </div>
+  <div class="row"><label for="snap">Training step</label>
+    <input type="range" id="snap" min="0" max="0" step="1" value="0">
+    <span class="val" id="snapV"></span>
+    <button id="play">Play</button>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="metric"><div class="l">Validation loss</div><div class="v" id="mLoss"></div></div>
+  <div class="metric"><div class="l">Like choosing among</div><div class="v" id="mPpl"></div></div>
+  <div class="metric"><div class="l">Numbers in the model</div><div class="v" id="mPar"></div></div>
+</div>
+
+<h2>The table</h2>
+<div id="heatWrap"><canvas id="heat"></canvas></div>
+<p class="note" id="hover"></p>
+
+<div class="panel">
+  <div style="font-weight:600;margin-bottom:6px">After <span class="key" id="rowKey"></span>, the most likely next characters</div>
+  <div id="bars"></div>
+  <p class="note" style="margin:8px 0 0">This is one row of the table. Try the <b>q</b> row (almost always followed by u) and the <b>&#9141;</b> row (a space: many letters can start a word).</p>
+</div>
+
+<h2>Sample the next character</h2>
+<div class="panel">
+  <div class="row">
+    <button class="primary" id="roll">Sample next character</button>
+    <button id="roll100">Sample 100</button>
+    <button id="reset">Reset</button>
+    <span class="note">Current character: <span class="key" id="curKey"></span></span>
+  </div>
+  <canvas id="strip" height="64"></canvas>
+  <p class="note" id="rollNote" style="margin:6px 0 8px"></p>
+  <div id="out" class="mono"></div>
+  <p class="note" style="margin:8px 0 0">To generate text the model takes the current character's row, lays the 65 probabilities side by side as slices of a strip (biggest first), and picks a random point on the strip. Whichever slice it lands in is the next character, which then becomes the current one. The model never looks further back than one character, which is why the text has word-like shapes but no real words.</p>
+</div>
+
+<h2>Loss during training</h2>
+<canvas id="loss" height="250"></canvas>
+<p class="note legend">
+  <span><i class="sw" style="background:var(--accent)"></i>training text</span>
+  <span><i class="sw" style="background:var(--warm)"></i>validation text (never trained on)</span>
+  <span><i class="sw" style="background:var(--muted)"></i>dotted: random guessing, ln 65 &middot; dashed: the counted table</span>
+</p>
+<p class="note">Across: the training step (early steps are stretched out, because most of the learning happens in the first 300). Up: the loss. The dot marks the training step chosen above. The table starts as all zeros (every character equally likely) and gradient descent pushes it to almost exactly the table you get by counting.</p>
+
+<script src="bigram-data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const B = window.BIGRAM, chars = B.chars, V = chars.length, M = B.metrics;
+// Make the invisible characters visible.
+const show = c => c === '\n' ? '\u21B5' : c === ' ' ? '\u23B5' : c;
+const pct = p => p >= 0.0995 ? (p * 100).toFixed(0) + '%' : p >= 0.001 ? (p * 100).toFixed(1) + '%' : p > 0 ? '<0.1%' : '0%';
+
+let source = 'train', snap = B.snapshots.length - 1;
+let cur = chars.indexOf('t'), seed = cur, text = '', last = null, hoverCell = null, timer = null;
+
+// One row of the table as 65 probabilities that add up to 1.
+function rowOf(a) {
+  let r;
+  if (source === 'count') r = B.counts[a].slice();
+  else r = B.snapshots[snap].p.slice(a * V, a * V + V);
+  const s = r.reduce((x, y) => x + y, 0);
+  return r.map(v => s ? v / s : 1 / V);
+}
+function lossNow() {
+  if (source === 'count') return M.count_val_loss;
+  const step = B.snapshots[snap].step;
+  return B.history.find(h => h[0] === step)[2];
+}
+
+// Size a canvas for sharp drawing; returns the context and the size in CSS pixels.
+function fit(c, h) {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth;
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.height = h + 'px';
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [g, w, h];
+}
+
+const PAD = 30;          // room for the row and column labels
+let cell = 10;
+function drawHeat() {
+  const c = $('heat');
+  cell = (c.clientWidth - PAD) / V;
+  const [g, w, h] = fit(c, PAD + cell * V);
+  g.fillStyle = css('--panel'); g.fillRect(PAD, PAD, cell * V, cell * V);
+  const accent = css('--accent');
+  for (let a = 0; a < V; a++) {
+    const r = rowOf(a);
+    for (let b = 0; b < V; b++) {
+      if (r[b] <= 0) continue;
+      g.globalAlpha = Math.min(1, Math.sqrt(r[b]) * 1.15);   // square root so rare pairs stay visible
+      g.fillStyle = accent;
+      g.fillRect(PAD + b * cell, PAD + a * cell, cell - 0.6, cell - 0.6);
+    }
+  }
+  g.globalAlpha = 1;
+  g.font = Math.max(7, Math.min(11, cell - 1)) + 'px ui-monospace, Consolas, monospace';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let i = 0; i < V; i++) {
+    const hotRow = i === cur, hotCol = hoverCell && hoverCell[1] === i;
+    g.fillStyle = hotRow ? css('--warm') : css('--muted');
+    g.fillText(show(chars[i]), PAD - cell * 0.8, PAD + (i + 0.5) * cell);
+    g.fillStyle = hotCol ? css('--warm') : css('--muted');
+    g.fillText(show(chars[i]), PAD + (i + 0.5) * cell, PAD - cell * 0.8);
+  }
+  g.font = '11px system-ui'; g.fillStyle = css('--muted'); g.textAlign = 'left';
+  g.fillText('next character \u2192', PAD, 6);
+  g.save(); g.translate(6, PAD + cell * V); g.rotate(-Math.PI / 2); g.fillText('\u2190 current character', 0, 0); g.restore();
+  g.strokeStyle = css('--warm'); g.lineWidth = 2;
+  g.strokeRect(PAD - 1, PAD + cur * cell - 1, cell * V + 1.4, cell + 1.4);
+  if (hoverCell) { g.lineWidth = 1.5; g.strokeStyle = css('--ink'); g.strokeRect(PAD + hoverCell[1] * cell - 0.5, PAD + hoverCell[0] * cell - 0.5, cell + 0.4, cell + 0.4); }
+}
+function cellAt(e) {
+  const r = $('heat').getBoundingClientRect();
+  const b = Math.floor((e.clientX - r.left - PAD) / cell), a = Math.floor((e.clientY - r.top - PAD) / cell);
+  return a >= 0 && a < V && b >= 0 && b < V ? [a, b] : null;
+}
+function describe(a, b) {
+  const p = rowOf(a)[b];
+  let s = `After "${show(chars[a])}" the next character is "${show(chars[b])}" with probability ${pct(p)}`;
+  if (source === 'count') s += ` (seen ${B.counts[a][b].toLocaleString()} times)`;
+  return s + `. Loss if that happens: \u2212ln p = ${p > 0 ? (-Math.log(p)).toFixed(2) : '\u221E'}.`;
+}
+$('heat').onmousemove = e => { hoverCell = cellAt(e); $('hover').textContent = hoverCell ? describe(...hoverCell) : ''; drawHeat(); };
+$('heat').onmouseleave = () => { hoverCell = null; $('hover').textContent = ''; drawHeat(); };
+$('heat').onclick = e => { const h = cellAt(e); if (h) { cur = seed = h[0]; text = ''; last = null; render(); } };
+
+function drawBars() {
+  const r = rowOf(cur), order = r.map((p, i) => i).sort((x, y) => r[y] - r[x]).slice(0, 8).filter(i => r[i] > 0);
+  $('rowKey').textContent = show(chars[cur]);
+  $('bars').innerHTML = order.map(i => `<div class="bar"><span class="mono">${show(chars[i]).replace('<', '&lt;')}</span>
+    <div class="track"><div class="fill" style="width:${(r[i] / r[order[0]] * 100).toFixed(1)}%"></div></div>
+    <span class="n">${pct(r[i])}${source === 'count' ? ' &middot; ' + B.counts[cur][i].toLocaleString() + ' times' : ''}</span></div>`).join('');
+}
+
+// The strip: one row laid out as slices, biggest first. A roll is a random point on it.
+function drawStrip() {
+  const [g, w, h] = fit($('strip'), 64);
+  const a = last ? last.from : cur, r = rowOf(a);
+  const order = r.map((p, i) => i).sort((x, y) => r[y] - r[x]);
+  let x = 0;
+  g.font = '12px ui-monospace, Consolas, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  order.forEach((i, k) => {
+    const sw = r[i] * w, hit = last && last.pick === i;
+    g.fillStyle = hit ? css('--warm') : css(k % 2 ? '--accent-soft' : '--purple-soft');
+    g.fillRect(x, 20, Math.max(sw - 1, 0.5), 34);
+    if (sw > 13) { g.fillStyle = hit ? css('--bg') : css('--ink'); g.fillText(show(chars[i]), x + sw / 2, 37); }
+    x += sw;
+  });
+  if (last) {
+    const mx = last.r * w;
+    g.fillStyle = css('--ink'); g.beginPath(); g.moveTo(mx - 6, 4); g.lineTo(mx + 6, 4); g.lineTo(mx, 16); g.fill();
+    g.fillRect(mx - 0.75, 16, 1.5, 42);
+    $('rollNote').textContent = `Row for "${show(chars[a])}": the random point ${last.r.toFixed(3)} landed in the "${show(chars[last.pick])}" slice (probability ${pct(r[last.pick])}), so "${show(chars[last.pick])}" is the next character.`;
+  } else {
+    $('rollNote').textContent = `Row for "${show(chars[a])}" as a strip. Press the button to pick a random point on it.`;
+  }
+  $('curKey').textContent = show(chars[cur]);
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  $('out').innerHTML = `<span class="seed">${esc(chars[seed])}</span>` + esc(text.slice(0, -1)) + (text ? `<span class="last">${esc(text.slice(-1) === '\n' ? '\u21B5\n' : text.slice(-1))}</span>` : '');
+  $('out').scrollTop = $('out').scrollHeight;
+}
+function roll() {
+  const r = rowOf(cur), order = r.map((p, i) => i).sort((x, y) => r[y] - r[x]);
+  const u = Math.random();
+  let acc = 0, pick = order[order.length - 1];
+  for (const i of order) { acc += r[i]; if (u < acc) { pick = i; break; } }
+  last = { from: cur, r: u, pick };
+  text += chars[pick]; cur = pick;
+}
+$('roll').onclick = () => { roll(); render(); };
+$('roll100').onclick = () => { for (let i = 0; i < 100; i++) roll(); render(); };
+$('reset').onclick = () => { cur = seed; text = ''; last = null; render(); };
+
+function drawLoss() {
+  const [g, w, h] = fit($('loss'), 250);
+  const L = 44, R = 12, T = 12, Bm = 30, steps = M.steps, Y0 = 2.3, Y1 = 4.3;
+  const x = s => L + Math.sqrt(s / steps) * (w - L - R), y = v => T + (Y1 - v) / (Y1 - Y0) * (h - T - Bm);
+  g.fillStyle = css('--panel'); g.fillRect(L, T, w - L - R, h - T - Bm);
+  g.font = '12px system-ui'; g.fillStyle = css('--muted'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let v = 2.5; v <= 4.01; v += 0.5) { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w - R, y(v)); g.stroke(); g.fillText(v.toFixed(1), L - 6, y(v)); }
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  [0, 10, 30, 100, 300, 1000, 2000, steps].forEach(s => { if (s <= steps) { g.textAlign = s === steps ? 'right' : 'center'; g.fillText(s.toLocaleString(), s === steps ? w - R : x(s), h - Bm + 6); } });
+  g.strokeStyle = css('--muted'); g.lineWidth = 1.2;
+  g.setLineDash([2, 4]); g.beginPath(); g.moveTo(L, y(M.uniform_loss)); g.lineTo(w - R, y(M.uniform_loss)); g.stroke();
+  g.setLineDash([7, 5]); g.beginPath(); g.moveTo(L, y(M.count_val_loss)); g.lineTo(w - R, y(M.count_val_loss)); g.stroke();
+  g.setLineDash([]);
+  [[1, '--accent'], [2, '--warm']].forEach(([k, col]) => {
+    g.strokeStyle = css(col); g.lineWidth = 2; g.beginPath();
+    B.history.forEach((p, i) => i ? g.lineTo(x(p[0]), y(p[k])) : g.moveTo(x(p[0]), y(p[k])));
+    g.stroke();
+  });
+  if (source === 'train') {
+    const s = B.snapshots[snap].step, v = lossNow();
+    g.fillStyle = css('--warm'); g.strokeStyle = css('--bg'); g.lineWidth = 2;
+    g.beginPath(); g.arc(x(s), y(v), 6, 0, 7); g.fill(); g.stroke();
+  }
+}
+
+function render() {
+  $('srcCount').classList.toggle('on', source === 'count');
+  $('srcTrain').classList.toggle('on', source === 'train');
+  $('snap').disabled = $('play').disabled = source !== 'train';
+  $('snapV').textContent = source === 'train' ? 'step ' + B.snapshots[snap].step.toLocaleString() : 'no training';
+  const l = lossNow();
+  $('mLoss').textContent = l.toFixed(3);
+  $('mPpl').textContent = Math.exp(l).toFixed(1) + ' characters';
+  $('mPar').textContent = source === 'train' ? M.parameters.toLocaleString() + ' learned' : M.parameters.toLocaleString() + ' counted';
+  drawHeat(); drawBars(); drawStrip(); drawLoss();
+}
+function stop() { clearInterval(timer); timer = null; $('play').textContent = 'Play'; }
+$('srcCount').onclick = () => { stop(); source = 'count'; last = null; render(); };
+$('srcTrain').onclick = () => { source = 'train'; last = null; render(); };
+$('snap').max = B.snapshots.length - 1; $('snap').value = snap;
+$('snap').oninput = e => { snap = +e.target.value; last = null; render(); };
+$('play').onclick = () => {
+  if (timer) return stop();
+  snap = 0; $('snap').value = 0; last = null; render(); $('play').textContent = 'Stop';
+  timer = setInterval(() => {
+    if (snap >= B.snapshots.length - 1) return stop();
+    snap++; $('snap').value = snap; render();
+  }, 900);
+};
+window.addEventListener('resize', render);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
+render();
+</script>
+</body>
+</html>

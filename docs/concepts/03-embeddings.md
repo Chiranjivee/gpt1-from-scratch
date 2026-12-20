@@ -8,11 +8,16 @@ A matrix with one row per vocabulary token and one column per model dimension:
 
 | Model | Table shape | Parameters |
 |---|---|---|
+| Stage 1 (characters) | 65 &times; 32 | 2,080 |
 | Stage 2 (characters) | 65 &times; 64 | 4,160 |
 | Stage 4 | 4,096 &times; 128 | 524K |
 | GPT-1 | 40,478 &times; 768 | 31.1M |
 
 "Looking up" token 2,043 just means taking row 2,043. The rows start random. Training nudges them so that tokens used in similar ways end up with similar vectors, because that helps predict the next token.
+
+## See it on a real model
+
+[Stage 1](../stages/stage1-embeddings-mlp.md) trains a 65 &times; 32 embedding table on Shakespeare characters. In the [embeddings visual](../interactive/embeddings-mlp.html) you can watch the rows move from random to organised during training and look up which characters ended up closest to each other.
 
 ## The position embedding table
 

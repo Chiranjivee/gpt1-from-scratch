@@ -47,6 +47,9 @@ extra_javascript:
 nav:
   - Home: index.md
   - Learning roadmap: roadmap.md
+  - Stages:
+      - "Stage 0: bigram model": stages/stage0-bigram.md
+      - "Stage 1: embeddings + MLP": stages/stage1-embeddings-mlp.md
   - Concepts:
       - 1. Language modeling: concepts/01-language-modeling.md
       - 2. Tokenization: concepts/02-tokenization.md

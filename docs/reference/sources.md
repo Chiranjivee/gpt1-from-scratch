@@ -9,6 +9,7 @@
 
 ## Background papers (to read next)
 
+- Bengio, Ducharme, Vincent, Jauvin (2003). *A Neural Probabilistic Language Model*. The embedding + small network design used in [Stage 1](../stages/stage1-embeddings-mlp.md).
 - Vaswani et al. (2017). *Attention Is All You Need*. The original Transformer (6 layers, 512 wide, 8 heads, learned vs sine positions).
 - Zhu et al. (2015). *Aligning Books and Movies*. Introduced BooksCorpus.
 - Sennrich et al. (2016). *Neural Machine Translation of Rare Words with Subword Units*. BPE for language.
@@ -21,7 +22,7 @@
 
 ## Datasets for our stages
 
-- Tiny Shakespeare (about 1MB of Shakespeare plays, character-level).
+- [Tiny Shakespeare](https://github.com/karpathy/char-rnn/blob/master/data/tinyshakespeare/input.txt) (about 1MB of Shakespeare plays, character-level), from Andrej Karpathy's char-rnn repo. Used in [Stage 0](../stages/stage0-bigram.md).
 - TinyStories (Eldan and Li, 2023): short stories with a small vocabulary.
 - FineWeb-Edu (Hugging Face): filtered educational web text.
 - Project Gutenberg: public-domain books.

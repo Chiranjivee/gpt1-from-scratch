@@ -4,6 +4,8 @@ Each visual is a standalone HTML page in this folder. They need no install and n
 
 | Visual | What you can do | Used on |
 |---|---|---|
+| [Bigram table](bigram.html) | See which character follows which, replay training, sample text one character at a time | [Stage 0](../stages/stage0-bigram.md) |
+| [Embeddings + a small network](embeddings-mlp.html) | Run the trained stage-1 model in the browser, compare 1, 3 and 8 characters of context, explore the embedding map | [Stage 1](../stages/stage1-embeddings-mlp.md), [Embeddings](../concepts/03-embeddings.md) |
 | [Forward pass, step by step](forward-pass.html) | Follow the matrices from text to next-token probabilities, tiny model vs GPT-1 | [Architecture](../gpt1/architecture.md) |
 | [BPE merge stepper](bpe.html) | Build a tokenizer one merge at a time and watch sequence length shrink | [Tokenization](../concepts/02-tokenization.md) |
 | [Attention explorer](attention.html) | Pick a query word, switch heads, toggle the mask | [Attention](../concepts/04-attention.md) |
@@ -17,5 +19,4 @@ Each visual is a standalone HTML page in this folder. They need no install and n
 ## Ideas for future visuals
 
 - A live attention map from our own trained stage-3 model, exported as JSON.
-- An embedding-space scatter plot (tokens projected to 2D) before and after training.
 - A loss-curve dashboard comparing all stages, read from training logs.

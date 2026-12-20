@@ -10,6 +10,8 @@
 
 **Batch**: The group of sequences processed together for one update. GPT-1: 64 sequences of 512 tokens.
 
+**Bigram model**: A model that predicts the next token from the current token only. See [Stage 0](../stages/stage0-bigram.md).
+
 **BPE (byte-pair encoding)**: A tokenizer built by repeatedly merging the most frequent pair of neighbouring symbols.
 
 **Causal mask**: Hides later positions so each token can only attend to itself and earlier tokens.
@@ -34,11 +36,15 @@
 
 **Gradient**: The slope of the loss with respect to a weight: which way, and how strongly, to change it.
 
+**Hidden layer**: A layer between the input and the output of a network. Its numbers are not inputs or predictions; they are intermediate results the network learns to compute.
+
 **LayerNorm**: Rescales each token's vector to a standard range, with a learned scale and shift.
 
 **Learning rate**: How big each update step is.
 
 **Logits**: The raw scores for each vocabulary token before softmax.
+
+**MLP (multi-layer perceptron)**: A network made of matrix multiplies with an activation function between them. GPT-1's feed-forward network is a two-layer MLP. See [Stage 1](../stages/stage1-embeddings-mlp.md).
 
 **Parameter / weight**: A learned number in the model. GPT-1 has about 117 million.
 
@@ -47,6 +53,8 @@
 **Pre-training**: Training on large unlabeled text with the next-token objective.
 
 **Residual connection**: Adding a sub-layer's input to its output, so it learns a correction.
+
+**Sampling**: Generating text by picking each next token at random, in proportion to the model's probabilities.
 
 **Softmax**: Turns a list of scores into probabilities that sum to 1.
 
