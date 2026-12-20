@@ -13,6 +13,7 @@ A visual research wiki. The goal: train a **small model that works the same way 
 - **[Stage 0: bigram model](stages/stage0-bigram.md)**: the first working model, a 65 &times; 65 table trained on Shakespeare.
 - **[Stage 1: embeddings + MLP](stages/stage1-embeddings-mlp.md)**: learned vectors and a small network that reads 3 characters.
 - **[Stage 2: one attention layer](stages/stage2-single-attention.md)**: a real trained attention head you can run on your own text.
+- **[Stage 3: the full transformer block](stages/stage3-full-block.md)**: residual, feed-forward, LayerNorm, heads and layers added one at a time, each one measured.
 - **[Interactive lab](interactive/index.md)**: tokenizer, attention, forward pass, model designer and training visuals.
 - **[GPT-1 architecture](gpt1/architecture.md)**: every matrix and its parameter count.
 - **[Design decisions](gpt1/design-decisions.md)**: why 12 layers, 768 wide, 512 tokens, 40,000 merges.

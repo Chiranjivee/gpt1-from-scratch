@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The transformer block, part by part</title>
+<link rel="stylesheet" href="lab.css">
+<style>
+  canvas { display: block; width: 100%; }
+  h2 { font-size: 16px; font-weight: 600; margin: 18px 0 4px; }
+  .key { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--warm-soft); color: var(--warm); padding: 1px 6px; border-radius: 5px; font-weight: 600; }
+  #txt { width: 100%; height: 60px; resize: vertical; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  .two { display: grid; grid-template-columns: minmax(230px, 300px) 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 640px) { .two { grid-template-columns: 1fr; } }
+  /* the block diagram */
+  .flow { display: flex; flex-direction: column; align-items: stretch; gap: 0; font-size: 13px; }
+  .box { border: 1.5px solid var(--line); border-radius: 8px; padding: 7px 10px; background: var(--bg); text-align: center; }
+  .box small { display: block; color: var(--muted); font-size: 11px; }
+  .arrow { text-align: center; color: var(--muted); line-height: 14px; font-size: 12px; }
+  .blockwrap { border: 1.5px dashed var(--line); border-radius: 10px; padding: 8px; position: relative; }
+  .blockwrap .times { position: absolute; top: -9px; right: 10px; background: var(--panel); padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .part.attn.on { border-color: var(--accent); background: var(--accent-soft); }
+  .part.res.on { border-color: var(--teal); background: var(--teal-soft); }
+  .part.ff.on { border-color: var(--purple); background: var(--purple-soft); }
+  .part.ln.on { border-color: var(--coral); background: var(--coral-soft); }
+  .part.off { opacity: 0.38; border-style: dashed; text-decoration: line-through; }
+  .part.small { padding: 3px 10px; font-size: 12px; }
+  .times.on { color: var(--warm) !important; }
+  .vbar { display: grid; grid-template-columns: 150px 1fr 48px; gap: 8px; align-items: center; margin: 2px 0; font-size: 13px; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+  .vbar:hover { background: var(--bg); }
+  .vbar.sel { background: var(--warm-soft); }
+  .vbar.sel .lbl { color: var(--warm); font-weight: 600; }
+  .vbar .track { background: var(--bg); border-radius: 4px; height: 14px; position: relative; }
+  .vbar .fill { background: var(--accent); height: 100%; border-radius: 4px; }
+  .vbar.rm .fill { background: var(--coral); }
+  .vbar .ref { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px dotted var(--muted); }
+  .vbar .n { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+  .grp { font-size: 12px; color: var(--muted); margin: 10px 0 2px; }
+  pre.sample { margin: 0; white-space: pre-wrap; font-size: 12.5px; line-height: 1.45; max-height: 190px; overflow: auto; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  .bar { display: grid; grid-template-columns: 28px 1fr 60px; gap: 8px; align-items: center; margin: 3px 0; font-size: 13px; }
+  .bar .track { background: var(--bg); border-radius: 4px; height: 14px; overflow: hidden; }
+  .bar .fill { background: var(--accent); height: 100%; border-radius: 4px; }
+  .bar .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .heads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 700px) { .heads { grid-template-columns: repeat(2, 1fr); } }
+  .head { cursor: pointer; }
+  .head .t { font-size: 12px; font-weight: 600; }
+  .head .d { font-size: 11px; color: var(--muted); min-height: 28px; }
+  .legend span { margin-right: 14px; white-space: nowrap; }
+  .sw { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 5px; }
+  #strip { cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>The transformer block, part by part</h1>
+<p class="sub">Stage 2 had attention and nothing else. Here the rest of the block is added one part at a time, and each version was trained the same way. Pick a version to see what the model is made of, how well it predicts, and what it writes.</p>
+
+<h2>1. Build the block</h2>
+<div class="two">
+  <div class="panel">
+    <div class="flow">
+      <div class="box">characters + positions<small>one vector of 64 numbers each</small></div>
+      <div class="arrow">&darr;</div>
+      <div class="blockwrap"><span class="times" id="pLayers"></span>
+        <div class="flow">
+          <div class="box part attn on" id="pAttn">Attention<small id="pHeads"></small></div>
+          <div class="arrow">&darr;</div>
+          <div class="box part res small" id="pRes1">+ add the input back (residual)</div>
+          <div class="box part ln small" id="pLn1" style="margin-top:4px">LayerNorm</div>
+          <div class="arrow">&darr;</div>
+          <div class="box part ff" id="pFf">Feed-forward<small>64 &rarr; 256 &rarr; 64, each position alone</small></div>
+          <div class="arrow">&darr;</div>
+          <div class="box part res small" id="pRes2">+ add the input back (residual)</div>
+          <div class="box part ln small" id="pLn2" style="margin-top:4px">LayerNorm</div>
+        </div>
+      </div>
+      <div class="arrow">&darr;</div>
+      <div class="box">65 scores<small>one per possible next character</small></div>
+    </div>
+  </div>
+  <div>
+    <div class="grid">
+      <div class="metric"><div class="l">Validation loss</div><div class="v" id="mLoss"></div></div>
+      <div class="metric"><div class="l">Like choosing among</div><div class="v" id="mPpl"></div></div>
+      <div class="metric"><div class="l">Numbers in the model</div><div class="v" id="mPar"></div></div>
+    </div>
+    <div class="panel">
+      <div class="grp" style="margin-top:0">Adding one part at a time (click a row)</div>
+      <div id="ladder"></div>
+      <div class="grp">The finished model with one part taken out</div>
+      <div id="removed"></div>
+      <p class="note" style="margin:8px 0 0">Bars show validation loss: shorter is better. The dotted mark is stage 1 (the small network that saw 3 characters), which stage 2 could not beat.</p>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <div style="font-weight:600;margin-bottom:6px">What <span class="key" id="sName"></span> writes after training</div>
+  <pre class="sample" id="sample"></pre>
+</div>
+
+<canvas id="loss"></canvas>
+<p class="note legend" id="lossLegend"></p>
+<p class="note">Across: the training step (early steps stretched out). Up: loss on text the model never trained on. The thick line is the version selected above.</p>
+
+<h2>2. The finished model, live</h2>
+<p class="sub">This is the trained 2-layer, 4-head model running in your browser. It has 8 attention heads in total, and each one learned to look at something different. Type, or sample, and click a character to see what each head looks at from there.</p>
+<div class="panel">
+  <textarea id="txt" spellcheck="false">First Citizen:
+We are accounted poor</textarea>
+  <div class="row">
+    <button class="primary" id="roll">Sample next character</button>
+    <button id="roll30">Sample 30</button>
+    <button id="reset">Reset</button>
+    <span class="note">The model reads up to 128 characters; the last 24 are drawn.</span>
+  </div>
+  <canvas id="strip"></canvas>
+  <div style="font-weight:600;margin:10px 0 6px">After <span class="key" id="qKey"></span> (position <span id="qPos"></span>), the model predicts</div>
+  <div id="bars"></div>
+</div>
+
+<div class="heads" id="heads"></div>
+<p class="note">Each small square is one attention head. A row is one character asking; a column is a character being looked at; stronger colour = more weight. The outlined row is the selected character. The line under each title is measured on unseen text: where that head puts its weight on average. Layer 1 heads read the characters directly; layer 2 heads read what layer 1 produced.</p>
+
+<script src="full-block-data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const S = window.STAGE3, chars = S.chars, V = chars.length;
+const show = c => c === '\n' ? '\u21B5' : c === ' ' ? '\u23B5' : c;
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const pct = p => p >= 0.0995 ? (p * 100).toFixed(0) + '%' : p >= 0.001 ? (p * 100).toFixed(1) + '%' : '<0.1%';
+const START = $('txt').value, SHOWN = 24, STAGE1 = 1.8668;
+
+const LADDER = [['1_attention', 'Attention only'], ['2_residual', '+ residual'], ['3_feedforward', '+ feed-forward'],
+  ['4_layernorm', '+ LayerNorm'], ['5_four_heads', '+ 4 heads'], ['6_two_layers', '+ second layer']];
+const REMOVED = [['full_no_residual', 'no residual'], ['full_no_feedforward', 'no feed-forward'],
+  ['full_no_layernorm', 'no LayerNorm'], ['full_one_head', '1 head, not 4']];
+const COLORS = ['--muted', '--teal', '--purple', '--coral', '--warm', '--accent'];
+const FULL = '6_two_layers';
+let name = FULL, R = null, qi = 0;
+
+function fit(c, h) {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth;
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.height = h + 'px';
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [g, w, h];
+}
+
+// ---------------------------------------------------------------- part 1
+function drawBuild() {
+  const m = S.runs[name].metrics, l = m.final_val_loss;
+  $('mLoss').textContent = l.toFixed(3);
+  $('mPpl').textContent = Math.exp(l).toFixed(1) + ' characters';
+  $('mPar').textContent = m.parameters.toLocaleString();
+  const set = (id, on) => { $(id).classList.toggle('on', on); $(id).classList.toggle('off', !on); };
+  set('pRes1', m.residual); set('pRes2', m.residual && m.feedforward);
+  set('pFf', m.feedforward); set('pLn1', m.layernorm); set('pLn2', m.layernorm && m.feedforward);
+  $('pHeads').textContent = m.heads === 1 ? '1 head' : m.heads + ' heads, each looking separately';
+  $('pLayers').textContent = m.layers === 1 ? 'one block' : 'this block \u00D7 ' + m.layers;
+  $('pLayers').classList.toggle('on', m.layers > 1);
+  const lo = 1.3, hi = 2.6, w = v => (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo) * 100;
+  const rows = (list, cls) => list.filter(([k]) => S.runs[k]).map(([k, lbl]) => {
+    const v = S.runs[k].metrics.final_val_loss;
+    return `<div class="vbar ${cls} ${k === name ? 'sel' : ''}" data-k="${k}"><span class="lbl">${lbl}</span>
+      <div class="track"><div class="fill" style="width:${w(v).toFixed(1)}%"></div><i class="ref" style="left:${w(STAGE1).toFixed(1)}%"></i></div>
+      <span class="n">${v.toFixed(3)}</span></div>`;
+  }).join('');
+  $('ladder').innerHTML = rows(LADDER, ''); $('removed').innerHTML = rows(REMOVED, 'rm');
+  document.querySelectorAll('.vbar').forEach(b => b.onclick = () => { name = b.dataset.k; drawBuild(); drawLoss(); });
+  $('sName').textContent = [...LADDER, ...REMOVED].find(([k]) => k === name)[1];
+  $('sample').textContent = S.runs[name].sampleAfter;
+}
+
+function drawLoss() {
+  const [g, w, h] = fit($('loss'), 260);
+  const L = 44, Rm = 12, T = 12, Bm = 30, steps = S.runs[FULL].metrics.steps, Y0 = 1.4, Y1 = 2.7;
+  const x = s => L + Math.sqrt(s / steps) * (w - L - Rm), y = v => T + (Y1 - Math.min(v, Y1)) / (Y1 - Y0) * (h - T - Bm);
+  g.fillStyle = css('--panel'); g.fillRect(L, T, w - L - Rm, h - T - Bm);
+  g.font = '12px system-ui'; g.fillStyle = css('--muted'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let v = 1.4; v <= 2.61; v += 0.2) { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w - Rm, y(v)); g.stroke(); g.fillText(v.toFixed(1), L - 6, y(v)); }
+  g.textBaseline = 'top';
+  [0, 250, 1000, 2500, 5000, steps].forEach(s => { g.textAlign = s === steps ? 'right' : 'center'; g.fillText(s.toLocaleString(), s === steps ? w - Rm : x(s), h - Bm + 6); });
+  g.strokeStyle = css('--muted'); g.lineWidth = 1.2; g.setLineDash([2, 4]);
+  g.beginPath(); g.moveTo(L, y(STAGE1)); g.lineTo(w - Rm, y(STAGE1)); g.stroke(); g.setLineDash([]);
+  g.save(); g.beginPath(); g.rect(L, T, w - L - Rm, h - T - Bm); g.clip();
+  const line = (k, col, wd, dash) => {
+    if (!S.runs[k]) return;
+    g.strokeStyle = css(col); g.lineWidth = wd; g.setLineDash(dash || []); g.beginPath();
+    S.runs[k].history.forEach((p, i) => i ? g.lineTo(x(p[0]), y(p[2])) : g.moveTo(x(p[0]), y(p[2])));
+    g.stroke(); g.setLineDash([]);
+  };
+  LADDER.forEach(([k], i) => line(k, COLORS[i], k === name ? 3.5 : 1.5));
+  if (REMOVED.some(([k]) => k === name)) line(name, '--ink', 3, [6, 4]);
+  g.restore();
+  $('lossLegend').innerHTML = LADDER.map(([k, lbl], i) => `<span><i class="sw" style="background:var(${COLORS[i]})"></i>${lbl}</span>`).join('') +
+    `<span><i class="sw" style="background:var(--muted)"></i>dotted: stage 1</span>` +
+    (REMOVED.some(([k]) => k === name) ? `<span><i class="sw" style="background:var(--ink)"></i>dashed: ${REMOVED.find(([k]) => k === name)[1]}</span>` : '');
+}
+
+// ---------------------------------------------------------------- part 2
+// The finished model, exactly as in train.py (2 layers, 4 heads, every part on).
+const W = S.weights, CFG = S.runs[FULL].metrics, D = CFG.d, H = CFG.heads, DH = D / H;
+function linear(nm, x, out) {
+  const y = new Float32Array(out), w = W[nm + '.weight'], b = W[nm + '.bias'], n = x.length;
+  for (let o = 0; o < out; o++) { let s = b[o]; for (let k = 0; k < n; k++) s += w[o * n + k] * x[k]; y[o] = s; }
+  return y;
+}
+function layerNorm(nm, x) {          // rescale to mean 0 and spread 1, then a learned stretch and shift
+  const n = x.length, g = W[nm + '.weight'], b = W[nm + '.bias'], y = new Float32Array(n);
+  let mean = 0; for (let i = 0; i < n; i++) mean += x[i]; mean /= n;
+  let v = 0; for (let i = 0; i < n; i++) v += (x[i] - mean) ** 2; const sd = Math.sqrt(v / n + 1e-5);
+  for (let i = 0; i < n; i++) y[i] = (x[i] - mean) / sd * g[i] + b[i];
+  return y;
+}
+function erf(x) {                    // needed for GELU; accurate to about 1e-7
+  const s = Math.sign(x), a = Math.abs(x), t = 1 / (1 + 0.3275911 * a);
+  return s * (1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a));
+}
+const gelu = x => 0.5 * x * (1 + erf(x / Math.SQRT2));
+const softmax = a => { const mx = Math.max(...a), e = Array.from(a, v => Math.exp(v - mx)), z = e.reduce((p, q) => p + q, 0); return e.map(v => v / z); };
+const add = (a, b) => a.map((v, i) => v + b[i]);
+
+function compute() {
+  const ids = [...$('txt').value].filter(ch => chars.includes(ch)).slice(-CFG.context).map(ch => chars.indexOf(ch));
+  if (!ids.length) ids.push(chars.indexOf(' '));
+  const T = ids.length;
+  let h = ids.map((id, t) => { const v = new Float32Array(D); for (let k = 0; k < D; k++) v[k] = W['tok_embed.weight'][id * D + k] + W['pos_embed.weight'][t * D + k]; return v; });
+  const attn = [];                                           // attn[layer][head][t] = weights over 0..t
+  for (let l = 0; l < CFG.layers; l++) {
+    const p = 'blocks.' + l + '.';
+    const q = h.map(x => linear(p + 'query', x, D)), k = h.map(x => linear(p + 'key', x, D)), v = h.map(x => linear(p + 'value', x, D));
+    const heads = [], mixed = h.map(() => new Float32Array(D));
+    for (let hd = 0; hd < H; hd++) {
+      const o = hd * DH, rows = [];                          // this head owns numbers o .. o+DH-1
+      for (let t = 0; t < T; t++) {
+        const s = new Float32Array(t + 1);                   // the mask: only positions 0..t exist for t
+        for (let j = 0; j <= t; j++) { let d = 0; for (let i = 0; i < DH; i++) d += q[t][o + i] * k[j][o + i]; s[j] = d / Math.sqrt(DH); }
+        const wt = softmax(s); rows.push(wt);
+        for (let j = 0; j <= t; j++) for (let i = 0; i < DH; i++) mixed[t][o + i] += wt[j] * v[j][o + i];
+      }
+      heads.push(rows);
+    }
+    attn.push(heads);
+    h = h.map((x, t) => layerNorm(p + 'norm1', add(x, linear(p + 'proj', mixed[t], D))));               // residual, then LayerNorm
+    h = h.map(x => layerNorm(p + 'norm2', add(x, linear(p + 'ff_out', linear(p + 'ff_in', x, 4 * D).map(gelu), D))));
+  }
+  R = { ids, T, attn, probs: h.map(x => softmax(linear('out', x, V))), start: Math.max(0, T - SHOWN) };
+}
+
+function drawStrip() {
+  const [g, w] = fit($('strip'), 40), n = R.T - R.start, cw = w / Math.max(n, 8);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 15px ui-monospace, Consolas, monospace';
+  for (let j = R.start; j < R.T; j++) {
+    const X = (j - R.start) * cw, isQ = j === qi;
+    g.fillStyle = isQ ? css('--warm-soft') : css('--bg'); g.strokeStyle = isQ ? css('--warm') : css('--line'); g.lineWidth = isQ ? 2 : 1;
+    g.fillRect(X + 1, 5, cw - 2, 30); g.strokeRect(X + 1, 5, cw - 2, 30);
+    g.fillStyle = j > qi ? css('--muted') : isQ ? css('--warm') : css('--ink'); g.fillText(show(chars[R.ids[j]]), X + cw / 2, 21);
+  }
+}
+$('strip').onclick = e => {
+  const r = $('strip').getBoundingClientRect(), n = R.T - R.start, j = R.start + Math.floor((e.clientX - r.left) / (r.width / Math.max(n, 8)));
+  if (j >= R.start && j < R.T) { qi = j; draw(); }
+};
+
+function drawBars() {
+  const p = R.probs[qi], order = p.map((v, i) => i).sort((a, b) => p[b] - p[a]).slice(0, 6);
+  $('qKey').textContent = show(chars[R.ids[qi]]); $('qPos').textContent = (qi + 1) + ' of ' + R.T;
+  $('bars').innerHTML = order.map(i => `<div class="bar"><span class="mono">${esc(show(chars[i]))}</span>
+    <div class="track"><div class="fill" style="width:${(p[i] / p[order[0]] * 100).toFixed(1)}%"></div></div>
+    <span class="n">${pct(p[i])}</span></div>`).join('');
+}
+
+// One line describing where a head looks on average (measured in train.py on unseen text).
+function describe(prof) {
+  const names = ['itself', '1 back', '2 back', '3 back', '4 back', '5 back'];
+  const near = prof.slice(0, 6).map((v, i) => [v, names[i]]).sort((a, b) => b[0] - a[0]);
+  const total = prof.reduce((a, b) => a + b, 0);
+  if (near[0][0] >= 0.25) return `mostly ${near[0][1]} (${pct(near[0][0])})` + (near[1][0] >= 0.15 ? `, ${near[1][1]} (${pct(near[1][0])})` : '');
+  return total < 0.5 ? `spread far back (${pct(1 - total)} further than 11 back)` : `spread over the last 12 (${pct(total)}), most on ${near[0][1]} (${pct(near[0][0])})`;
+}
+function buildHeads() {
+  const prof = S.runs[FULL].headProfiles;
+  $('heads').innerHTML = prof.map((layer, l) => layer.map((p, hd) =>
+    `<div class="head panel" style="margin:0"><div class="t">Layer ${l + 1}, head ${hd + 1}</div><div class="d">${describe(p)}</div><canvas data-l="${l}" data-h="${hd}"></canvas></div>`).join('')).join('');
+  document.querySelectorAll('#heads canvas').forEach(c => c.onclick = e => {
+    const r = c.getBoundingClientRect(), n = R.T - R.start, a = Math.floor((e.clientY - r.top) / (r.height / n));
+    if (a >= 0 && a < n) { qi = R.start + a; draw(); }
+  });
+}
+function drawHeads() {
+  const n = R.T - R.start, lay = [css('--accent'), css('--purple')];
+  document.querySelectorAll('#heads canvas').forEach(c => {
+    const rows = R.attn[+c.dataset.l][+c.dataset.h], [g, w] = fit(c, c.clientWidth), cs = w / n;
+    g.fillStyle = css('--bg'); g.fillRect(0, 0, w, w);
+    g.fillStyle = lay[+c.dataset.l];
+    for (let a = 0; a < n; a++) for (let b = 0; b <= a; b++) {
+      g.globalAlpha = Math.min(1, Math.sqrt(rows[R.start + a][R.start + b]) * 1.1);
+      g.fillRect(b * cs, a * cs, cs - 0.5, cs - 0.5);
+    }
+    g.globalAlpha = 1; g.strokeStyle = css('--warm'); g.lineWidth = 1.5; g.strokeRect(0.5, (qi - R.start) * cs, w - 1, cs);
+  });
+}
+
+function draw() { drawStrip(); drawBars(); drawHeads(); }
+function live(keepQuery) {
+  compute();
+  if (!keepQuery || qi >= R.T || qi < R.start) qi = R.T - 1;
+  draw();
+}
+function roll() {
+  compute();
+  const p = R.probs[R.T - 1], u = Math.random();
+  let acc = 0, pick = V - 1;
+  for (let i = 0; i < V; i++) { acc += p[i]; if (u < acc) { pick = i; break; } }
+  $('txt').value += chars[pick];
+}
+$('roll').onclick = () => { roll(); live(); $('txt').scrollTop = 1e6; };
+$('roll30').onclick = () => { for (let i = 0; i < 30; i++) roll(); live(); $('txt').scrollTop = 1e6; };
+$('reset').onclick = () => { $('txt').value = START; live(); };
+$('txt').oninput = () => live();
+const all = keep => { drawBuild(); drawLoss(); live(keep); };
+window.addEventListener('resize', () => all(true));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => all(true));
+buildHeads(); all();
+</script>
+</body>
+</html>

@@ -141,4 +141,4 @@ Things to try, one at a time:
 
 ## Next
 
-[Stage 3](../roadmap.md) builds the full transformer block around this attention layer: several heads, a feed-forward network, residual connections and LayerNorm.
+[Stage 3](stage3-full-block.md) builds the full transformer block around this attention layer: several heads, a feed-forward network, residual connections and LayerNorm.

@@ -21,7 +21,7 @@ Growing a model means choosing bigger values for a handful of settings. The code
 | Step | Change | Parameters | Multiplier |
 |---|---|---|---|
 | Stage 2 &rarr; 3 | 1 &rarr; 2 layers, 1 &rarr; 4 heads, add FFN + residual + LayerNorm | 62K &rarr; 112K | 1.8&times; |
-| Stage 3 &rarr; 4 | Width 64 &rarr; 128, 2 &rarr; 4 layers, characters &rarr; 4K BPE | 112K &rarr; 1.35M | 12&times; |
+| Stage 3 &rarr; 4 | Width 64 &rarr; 128, 2 &rarr; 4 layers, characters &rarr; 4K BPE | 117K &rarr; 1.35M | 12&times; |
 | Stage 4 &rarr; 5 | Width 128 &rarr; 384, 4 &rarr; 6 layers, vocab 8K | 1.35M &rarr; 13.9M | 10&times; |
 | Stage 5 &rarr; 6 | Width 384 &rarr; 768, 6 &rarr; 12 layers, context 512, vocab 40K | 13.9M &rarr; 116.5M | 8.4&times; |
 

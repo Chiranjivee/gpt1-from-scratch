@@ -2,6 +2,53 @@
 
 Dated notes: what we looked into, what we learned, what we decided. Newest first.
 
+## 2026-12-19: Stage 3, the full transformer block
+
+**Tried**
+
+- Pushed the repo to GitHub (public): <https://github.com/Chiranjivee/gpt1-from-scratch>.
+- Wrote `code/stage3_full_block/train.py`: one `Block` class with switches for residual, feed-forward, LayerNorm and the number of heads, and a model that stacks 1 or 2 blocks. Same data, context (128), width (64), batch, steps and learning rate as stage 2.
+- Experiment 1: added the parts one at a time (6 runs). Experiment 2: took one part out of the finished model (4 runs).
+- Built the [block visual](interactive/full-block.html) (switch parts on and off; run the finished model and watch its 8 heads) and the [Stage 3 page](stages/stage3-full-block.md). Checked that the in-browser model gives the same probabilities as PyTorch to 4 decimals.
+
+**Result**
+
+| Version | Parameters | Train loss | Validation loss | Steps/s | Peak GPU memory |
+|---|---|---|---|---|---|
+| 1. Attention only | 33,217 | 2.255 | 2.330 | 326 | 188 MB |
+| 2. + residual | 33,217 | 2.072 | 2.182 | 300 | 188 MB |
+| 3. + feed-forward | 66,305 | 1.561 | 1.768 | 214 | 236 MB |
+| 4. + LayerNorm | 66,561 | 1.524 | 1.757 | 189 | 236 MB |
+| 5. + 4 heads | 66,561 | 1.459 | 1.693 | 135 | 380 MB |
+| 6. + second block (the stage 3 model) | 116,545 | 1.352 | 1.643 | 58 | 509 MB |
+| Finished, no feed-forward | 50,369 | 1.567 | 1.775 | 64 | 508 MB |
+| Finished, no residual | 116,545 | 1.454 | 1.691 | 51 | 509 MB |
+| Finished, 1 head | 116,545 | 1.409 | 1.654 | 65 | 269 MB |
+| Finished, no LayerNorm | 116,033 | 1.369 | 1.643 | 46 | 509 MB |
+
+The finished model trains in about 3 minutes at 0.95M characters/s.
+
+Sample: `KING EDWARD IV: So sorry time then all your me be cause of digence: Be not.`
+
+**Learned**
+
+- Answer to the stage 2 question: the **feed-forward layer** recovers the most (&minus;0.41 when added, +0.13 when removed). Residual is second (&minus;0.15, +0.05) and also speeds up early training. Stage 1 (1.867) is beaten as soon as the feed-forward layer is in.
+- LayerNorm made no measurable difference at 2 layers. 4 heads helped one block (&minus;0.06) but hardly mattered with two (+0.01).
+- With 8 heads the work is divided: one head puts 100% of its weight on the previous character, another spreads evenly over the whole context.
+- The finished model starts to overfit: validation loss is flat after step 5,000 while training loss keeps falling.
+- The roadmap's 112K assumed a shared (tied) output layer. With a separate one it is 116,545; corrected to 117K.
+
+**Open questions**
+
+- One seed per run. How large is the seed-to-seed spread? Differences near 0.01 can't be ranked until that is known.
+- Does LayerNorm start to matter at 4 or 6 layers? Check in stages 4 and 5.
+- Still open from stage 1: `HIDDEN = 256` with context 8, and a random train/validation split.
+
+**Next**
+
+- Stage 4: BPE tokenizer and TinyStories, 4 layers, d = 128.
+- The GitHub Pages site isn't confirmed live yet; the deploy workflow ran on push and its result needs checking.
+
 ## 2026-12-19: Stage 2, one attention layer
 
 **Tried**

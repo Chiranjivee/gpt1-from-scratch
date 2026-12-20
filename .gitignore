@@ -13,6 +13,8 @@ checkpoints/
 *.pt
 *.bin
 *.safetensors
+# per-run weight dumps (the finished model's weights are in docs/interactive/*-data.js)
+code/stage3_full_block/results/*/weights.json
 
 # Editors / OS
 .vscode/
