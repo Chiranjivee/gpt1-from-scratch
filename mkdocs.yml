@@ -52,6 +52,7 @@ nav:
       - "Stage 1: embeddings + MLP": stages/stage1-embeddings-mlp.md
       - "Stage 2: one attention layer": stages/stage2-single-attention.md
       - "Stage 3: the full transformer block": stages/stage3-full-block.md
+      - "Stage 4: word pieces and TinyStories": stages/stage4-bpe-tinystories.md
   - Concepts:
       - 1. Language modeling: concepts/01-language-modeling.md
       - 2. Tokenization: concepts/02-tokenization.md

@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Word pieces: a trained BPE tokenizer and the model that reads them</title>
+<link rel="stylesheet" href="lab.css">
+<style>
+  canvas { display: block; width: 100%; }
+  h2 { font-size: 16px; font-weight: 600; margin: 18px 0 4px; }
+  #txt { width: 100%; height: 64px; resize: vertical; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  #size { flex: 1; min-width: 160px; }
+  .chips { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 14px; line-height: 2; white-space: pre-wrap; word-break: break-word; }
+  .chips span { padding: 3px 1px; border-radius: 4px; margin-right: 2px; white-space: pre; }
+  .c0 { background: var(--accent-soft); } .c1 { background: var(--warm-soft); }
+  .c2 { background: var(--teal-soft); } .c3 { background: var(--purple-soft); }
+  .unk { background: var(--coral); color: #fff; }
+  .merge { display: grid; grid-template-columns: 56px 1fr 90px; gap: 8px; font-size: 13px; align-items: center; margin: 2px 0; }
+  .merge .k { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .merge code { background: var(--bg); padding: 1px 5px; border-radius: 4px; white-space: pre; }
+  .merge .n { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 700px) { .two { grid-template-columns: 1fr; } }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.cmp th, table.cmp td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  table.cmp th:first-child, table.cmp td:first-child { text-align: left; }
+  table.cmp th { color: var(--muted); font-weight: 500; }
+  table.cmp tr.pick { cursor: pointer; }
+  table.cmp tr.pick:hover { background: var(--bg); }
+  table.cmp tr.sel { background: var(--warm-soft); }
+  table.cmp tr.sel td:first-child { color: var(--warm); font-weight: 600; }
+  .read span { cursor: pointer; border-bottom: 2px solid transparent; }
+  .read span.sel { outline: 2px solid var(--warm); }
+  .bar { display: grid; grid-template-columns: 110px 1fr 56px; gap: 8px; align-items: center; margin: 3px 0; font-size: 13px; }
+  .bar .t { font-family: ui-monospace, Consolas, monospace; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .bar .track { background: var(--bg); border-radius: 4px; height: 14px; overflow: hidden; }
+  .bar .fill { background: var(--accent); height: 100%; border-radius: 4px; }
+  .bar.hit .fill { background: var(--teal); } .bar.hit .t { color: var(--teal); font-weight: 600; }
+  .bar .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  pre.sample { margin: 0; white-space: pre-wrap; font-size: 12.5px; line-height: 1.5; max-height: 200px; overflow: auto; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  .legend span { margin-right: 14px; white-space: nowrap; }
+  .sw { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 5px; }
+</style>
+</head>
+<body>
+<h1>Word pieces</h1>
+<p class="sub">Stages 0 to 3 read one character at a time. From here on the model reads <b>word pieces</b>, built by byte-pair encoding (BPE): start from single characters and keep gluing together the pair that occurs most often. This page uses the merges our tokenizer learned from 100 MB of TinyStories.</p>
+
+<h2>1. Cut your own text</h2>
+<div class="panel">
+  <textarea id="txt" spellcheck="false">Once upon a time, a little girl named Lily found an unbelievable umbrella in the garden.</textarea>
+  <div class="row">
+    <label>Vocabulary size</label>
+    <input type="range" id="size" step="1">
+    <b id="sizeV" style="min-width:52px;text-align:right"></b>
+  </div>
+  <div class="row">
+    <button data-v="chars">Characters only</button>
+    <button data-v="256">256</button>
+    <button data-v="1024">1,024</button>
+    <button data-v="4096">4,096</button>
+    <span class="note">Drag the slider slowly from the left and watch pieces fuse.</span>
+  </div>
+  <div class="chips" id="chips" style="margin-top:8px"></div>
+</div>
+<div class="grid">
+  <div class="metric"><div class="l">Tokens for this text</div><div class="v" id="mTok"></div></div>
+  <div class="metric"><div class="l">Characters per token</div><div class="v" id="mCpt"></div></div>
+  <div class="metric"><div class="l">A 256-token context covers about</div><div class="v" id="mCtx"></div></div>
+</div>
+
+<div class="two">
+  <div class="panel">
+    <div style="font-weight:600;margin-bottom:6px">The newest merges at this vocabulary size</div>
+    <div id="merges"></div>
+    <p class="note" style="margin:8px 0 0">Each line: merge number, the two pieces glued, and how often that pair occurred in the training text at that moment. <code>&#9141;</code> marks the space in front of a word.</p>
+  </div>
+  <div class="panel">
+    <div style="font-weight:600;margin-bottom:6px">Characters per token as the vocabulary grows</div>
+    <canvas id="curve"></canvas>
+    <p class="note" style="margin:8px 0 0" id="curveNote"></p>
+  </div>
+</div>
+
+<h2>2. The same model, reading the same stories cut three ways</h2>
+<div class="panel">
+  <table class="cmp" id="cmp"></table>
+  <p class="note" style="margin:8px 0 0">Click a row. Loss per token can't be compared between rows, because a bigger token carries more text. Loss per character can: it is the loss per token divided by the characters per token.</p>
+</div>
+
+<div class="panel">
+  <div style="font-weight:600;margin-bottom:6px">Watch the <span id="rName"></span> model read a story it never saw</div>
+  <div class="chips read" id="read"></div>
+  <p class="note" style="margin:8px 0">Stronger red = the model was more surprised by that token. Click a token to see what the model expected at that point.</p>
+  <div style="font-weight:600;margin-bottom:6px" id="guessTitle"></div>
+  <div id="guess"></div>
+</div>
+
+<div class="panel">
+  <div style="font-weight:600;margin-bottom:6px">A story written by the <span id="sName"></span> model</div>
+  <pre class="sample" id="sample"></pre>
+</div>
+
+<canvas id="loss"></canvas>
+<p class="note legend" id="lossLegend"></p>
+<p class="note">Across: the training step. Up: validation loss per character of text, so the three tokenizers can share one chart. The thick line is the selected model.</p>
+
+<script src="bpe-tinystories-data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const S = window.STAGE4, BASE = 2 + S.chars.length, MAXV = BASE + S.merges.length;
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const vis = s => s.replace(/ /g, '\u23B5').replace(/\n/g, '\u21B5');
+const pct = p => p >= 0.0995 ? (p * 100).toFixed(0) + '%' : p >= 0.001 ? (p * 100).toFixed(1) + '%' : '<0.1%';
+const PIECES = / ?[A-Za-z]+| ?[0-9]+| ?[^A-Za-z0-9\s]+|\s/g;      // the same word cutter as bpe.py
+const KNOWN = new Set(S.chars), RANK = new Map(S.merges.map((m, i) => [m[0] + '\u0000' + m[1], i]));
+
+// The tokenizer, exactly as in bpe.py: glue the earliest-learned pair until none is left.
+function encodeWord(word, nMerges) {
+  let sym = [...word];
+  while (sym.length > 1) {
+    let best = Infinity, at = -1;
+    for (let i = 0; i < sym.length - 1; i++) { const r = RANK.get(sym[i] + '\u0000' + sym[i + 1]); if (r !== undefined && r < nMerges && r < best) { best = r; at = i; } }
+    if (at < 0) break;
+    const a = sym[at], b = sym[at + 1], out = [];
+    for (let i = 0; i < sym.length; i++) { if (i < sym.length - 1 && sym[i] === a && sym[i + 1] === b) { out.push(a + b); i++; } else out.push(sym[i]); }
+    sym = out;
+  }
+  return sym;
+}
+const encode = (text, n) => (text.match(PIECES) || []).flatMap(w => encodeWord(w, n));
+
+function fit(c, h) {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth;
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.height = h + 'px';
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [g, w, h];
+}
+
+// ---------------------------------------------------------------- part 1
+let vocab = 4096;
+// Characters per token at 40 vocabulary sizes, measured on the most common words.
+const covered = S.topWords.reduce((a, w) => a + w[1], 0);
+const CURVE = Array.from({ length: 41 }, (_, i) => {
+  const v = Math.round(BASE + (MAXV - BASE) * (i / 40) ** 2), n = v - BASE;
+  let ch = 0, tk = 0;
+  S.topWords.forEach(([w, c]) => { ch += w.length * c; tk += encodeWord(w, n).length * c; });
+  return [v, ch / tk];
+});
+function chips(tokens, el) {
+  el.innerHTML = tokens.map((t, i) => {
+    const bad = [...t].some(ch => !KNOWN.has(ch));
+    return `<span class="${bad ? 'unk' : 'c' + i % 4}">${esc(t === '\n' ? '\u21B5' : t)}</span>` + (t === '\n' ? '\n' : '');
+  }).join('');
+}
+function drawCut() {
+  const n = vocab - BASE, text = $('txt').value, tokens = encode(text, n);
+  $('size').value = vocab; $('sizeV').textContent = vocab === BASE ? BASE + ' (characters)' : vocab.toLocaleString();
+  document.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', (b.dataset.v === 'chars' ? BASE : +b.dataset.v) === vocab));
+  chips(tokens, $('chips'));
+  const cpt = tokens.length ? text.length / tokens.length : 0;
+  $('mTok').textContent = tokens.length; $('mCpt').textContent = cpt.toFixed(2);
+  $('mCtx').textContent = Math.round(256 * cpt).toLocaleString() + ' characters';
+  $('merges').innerHTML = n === 0 ? '<p class="note" style="margin:0">No merges yet: every token is one character. Move the slider to the right.</p>' :
+    S.merges.slice(Math.max(0, n - 9), n).reverse().map((m, i) =>
+      `<div class="merge"><span class="k">#${(n - i).toLocaleString()}</span><span><code>${esc(vis(m[0]))}</code> + <code>${esc(vis(m[1]))}</code> &rarr; <code>${esc(vis(m[0] + m[1]))}</code></span><span class="n">${m[2].toLocaleString()}&times;</span></div>`).join('');
+  drawCurve();
+}
+function drawCurve() {
+  const [g, w, h] = fit($('curve'), 190), L = 34, Rm = 10, T = 8, Bm = 26, ymax = Math.ceil(CURVE[40][1]);
+  const x = v => L + (v - BASE) / (MAXV - BASE) * (w - L - Rm), y = c => T + (ymax - c) / (ymax - 1) * (h - T - Bm);
+  g.font = '12px system-ui'; g.fillStyle = css('--muted'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let c = 1; c <= ymax; c++) { g.beginPath(); g.moveTo(L, y(c)); g.lineTo(w - Rm, y(c)); g.stroke(); g.fillText(c, L - 6, y(c)); }
+  g.textBaseline = 'top';
+  [BASE, 1024, 2048, 3072, 4096].forEach(v => { g.textAlign = v === 4096 ? 'right' : v === BASE ? 'left' : 'center'; g.fillText(v.toLocaleString(), v === 4096 ? w - Rm : x(v), h - Bm + 6); });
+  g.strokeStyle = css('--accent'); g.lineWidth = 2.5; g.beginPath();
+  CURVE.forEach(([v, c], i) => i ? g.lineTo(x(v), y(c)) : g.moveTo(x(v), y(c))); g.stroke();
+  let ch = 0, tk = 0; S.topWords.forEach(([wd, c]) => { ch += wd.length * c; tk += encodeWord(wd, vocab - BASE).length * c; });
+  g.fillStyle = css('--warm'); g.beginPath(); g.arc(x(vocab), y(ch / tk), 5, 0, 7); g.fill();
+  $('curveNote').textContent = `At ${vocab.toLocaleString()} tokens: ${(ch / tk).toFixed(2)} characters per token. Measured on the ${S.topWords.length.toLocaleString()} most common words, which make up ${(covered / S.totalWords * 100).toFixed(1)}% of all words in the training text (${S.uniqueWords.toLocaleString()} different words in total).`;
+}
+$('size').min = BASE; $('size').max = MAXV;
+$('size').oninput = () => { vocab = +$('size').value; drawCut(); };
+$('txt').oninput = drawCut;
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { vocab = b.dataset.v === 'chars' ? BASE : +b.dataset.v; drawCut(); });
+
+// ---------------------------------------------------------------- part 2
+const RUNS = [['chars', 'Characters', '--teal'], ['1024', '1,024 word pieces', '--purple'], ['4096', '4,096 word pieces', '--accent'],
+  ['4096_untied', '4,096, untied output', '--coral']].filter(r => S.runs[r[0]]);
+let run = S.runs['4096'] ? '4096' : RUNS[0][0], sel = 0;
+const label = k => RUNS.find(r => r[0] === k)[1];
+
+function drawCmp() {
+  $('cmp').innerHTML = '<tr><th>Tokens</th><th>Vocabulary</th><th>Numbers in the model</th><th>of which token table</th><th>Characters per token</th><th>Context in characters</th><th>Loss per token</th><th>Loss per character</th></tr>' +
+    RUNS.map(([k, lbl]) => { const m = S.runs[k].metrics; return `<tr class="pick ${k === run ? 'sel' : ''}" data-k="${k}"><td>${lbl}</td><td>${m.vocab.toLocaleString()}</td><td>${m.parameters.toLocaleString()}</td>
+      <td>${(m.embedding_parameters * (m.tied ? 1 : 2) / m.parameters * 100).toFixed(0)}%</td><td>${m.chars_per_token.toFixed(2)}</td><td>${Math.round(m.context_chars).toLocaleString()}</td>
+      <td>${m.final_val_loss.toFixed(3)}</td><td><b>${m.final_val_loss_per_char.toFixed(3)}</b></td></tr>`; }).join('');
+  document.querySelectorAll('#cmp tr.pick').forEach(r => r.onclick = () => { run = r.dataset.k; sel = 0; drawRuns(); });
+}
+function drawRead() {
+  const rd = S.runs[run].reading;
+  $('rName').textContent = label(run); $('sName').textContent = label(run);
+  $('read').innerHTML = rd.tokens.map((t, i) => {
+    const a = Math.min(0.85, -Math.log(Math.max(rd.p[i], 1e-4)) / 7);      // surprise: 0 (expected) to 1
+    return `<span data-i="${i}" class="${i === sel ? 'sel' : ''}" style="background:color-mix(in srgb, var(--coral) ${(a * 100).toFixed(0)}%, transparent)">${esc(t === '\n' ? '\u21B5' : t)}</span>` + (t === '\n' ? '\n' : '');
+  }).join('');
+  document.querySelectorAll('#read span').forEach(s => s.onclick = () => { sel = +s.dataset.i; drawRead(); });
+  const before = rd.tokens.slice(Math.max(0, sel - 6), sel).join('');
+  $('guessTitle').innerHTML = `After <code>${esc(vis(sel ? '\u2026' + before : '(start of story)'))}</code> the real next token is <code>${esc(vis(rd.tokens[sel]))}</code>. The model gave it ${pct(rd.p[sel])}. Its top guesses:`;
+  const top = rd.top[sel], mx = top[0][1];
+  $('guess').innerHTML = top.map(([t, p]) => `<div class="bar ${t === rd.tokens[sel] ? 'hit' : ''}"><span class="t">${esc(vis(t))}</span>
+    <div class="track"><div class="fill" style="width:${(p / mx * 100).toFixed(1)}%"></div></div><span class="n">${pct(p)}</span></div>`).join('');
+  $('sample').textContent = S.runs[run].sample.join('').replace(/<\|endoftext\|>/g, '\n\n[end of story: the model produced the end token and started a new one]\n\n');
+}
+function drawLoss() {
+  const [g, w, h] = fit($('loss'), 250), L = 44, Rm = 12, T = 12, Bm = 30;
+  const steps = S.runs[run].metrics.steps;
+  const series = RUNS.map(([k, , col]) => [k, col, S.runs[k].history.map(p => [p[0], p[2] / S.runs[k].metrics.chars_per_token])]);
+  const finals = series.map(s => s[2][s[2].length - 1][1]), Y0 = Math.floor(Math.min(...finals) * 10 - 0.5) / 10, Y1 = Y0 + 0.8;
+  const x = s => L + s / steps * (w - L - Rm), y = v => T + (Y1 - Math.min(v, Y1)) / (Y1 - Y0) * (h - T - Bm);
+  g.fillStyle = css('--panel'); g.fillRect(L, T, w - L - Rm, h - T - Bm);
+  g.font = '12px system-ui'; g.fillStyle = css('--muted'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let v = Y0; v <= Y1 + 0.001; v += 0.2) { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w - Rm, y(v)); g.stroke(); g.fillText(v.toFixed(1), L - 6, y(v)); }
+  g.textBaseline = 'top';
+  for (let s = 0; s <= steps; s += steps / 5) { g.textAlign = s === steps ? 'right' : s === 0 ? 'left' : 'center'; g.fillText(s.toLocaleString(), s === steps ? w - Rm : x(s), h - Bm + 6); }
+  g.save(); g.beginPath(); g.rect(L, T, w - L - Rm, h - T - Bm); g.clip();
+  series.forEach(([k, col, pts]) => { g.strokeStyle = css(col); g.lineWidth = k === run ? 3.5 : 1.5; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(x(p[0]), y(p[1])) : g.moveTo(x(p[0]), y(p[1]))); g.stroke(); });
+  g.restore();
+  $('lossLegend').innerHTML = RUNS.map(([k, lbl, col]) => `<span><i class="sw" style="background:var(${col})"></i>${lbl}</span>`).join('');
+}
+function drawRuns() { drawCmp(); drawRead(); drawLoss(); }
+const all = () => { drawCut(); if (RUNS.length) drawRuns(); };
+window.addEventListener('resize', all);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', all);
+all();
+</script>
+</body>
+</html>

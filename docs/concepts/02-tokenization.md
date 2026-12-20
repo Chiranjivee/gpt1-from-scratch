@@ -17,6 +17,8 @@ Start from single characters. Count every pair of neighbouring symbols across th
 <iframe class="viz-frame" src="../interactive/bpe.html" height="980" loading="lazy" title="BPE merge stepper"></iframe>
 <p class="viz-link"><a href="../interactive/bpe.html">Open the BPE stepper in its own tab</a></p>
 
+The stepper uses a toy text. [Stage 4](../stages/stage4-bpe-tinystories.md) trains a real BPE tokenizer on 100 MB of stories, and its [word pieces visual](../interactive/bpe-tinystories.html) cuts any text you type with the merges it learned.
+
 !!! note "From the paper"
     GPT-1 used a BPE vocabulary with **40,000 merges**. The text was first cleaned with the `ftfy` library (to fix broken Unicode and standardise punctuation and whitespace) and pre-split with the `spaCy` tokenizer.
 

@@ -2,6 +2,51 @@
 
 Dated notes: what we looked into, what we learned, what we decided. Newest first.
 
+## 2026-12-20: Stage 4, word pieces and TinyStories
+
+**Tried**
+
+- Downloaded the first 100 MB of TinyStories (127,987 stories) plus the validation file.
+- Wrote `code/stage4_bpe_tinystories/bpe.py`: a BPE tokenizer from scratch (count words, learn merges, apply merges). 79 characters + 4,015 merges + 2 special tokens = 4,096. Learning takes under 20 seconds.
+- Wrote `train.py`: the stage 3 block, 4 of them, 128 numbers per token, context 256, with a tied output table and GPT-1's 0.02 starting weights.
+- Trained the same model on characters, 1,024 pieces and 4,096 pieces, and the 4,096 model with an untied output table. 6,000 steps of 64 &times; 256 tokens.
+- Built the [word pieces visual](interactive/bpe-tinystories.html) (cut any text at any vocabulary size; watch the model read a story) and the [Stage 4 page](stages/stage4-bpe-tinystories.md). The in-browser tokenizer gives the same pieces as the Python one.
+
+**Result**
+
+| Run | Parameters | Characters per token | Validation loss per token | Per character |
+|---|---|---|---|---|
+| Characters | 836,224 | 1.00 | 1.055 | 1.056 |
+| 1,024 pieces | 956,928 | 3.28 | 2.114 | 0.645 |
+| 4,096 pieces (the stage 4 model) | 1,350,144 | 3.94 | 2.239 | 0.568 |
+| 4,096 pieces, untied output | 1,874,432 | 3.94 | 2.127 | 0.539 |
+
+Sample (4,096 pieces): `Once upon a time, there was a little girl named Ben. One ice cream crystal had a big space, bright, and it loved to play in the garden.`
+
+**Learned**
+
+- Loss per token can't be compared across tokenizers; loss per character can. Word pieces roughly halve it for the same number of steps, because each step and each context holds about 4 times as much text.
+- The token table is now 39% of the model (4% in stage 3).
+- Tying the output table saves 524K numbers and cost 0.11 loss per token here (one seed).
+- **Learning rate 0.001 failed completely**: loss fell to 5.88 and stayed there for 10,000 steps. Guessing tokens by frequency alone scores 5.87, so the model had learned nothing about order. 0.0003 works. This is the practical reason for warmup.
+- No overfitting with 26 million training tokens (train 2.218, validation 2.239).
+
+**Problems hit**
+
+- Two crashes in the character run, both from its size: evaluation positions computed in 32-bit floats stepped past the end of 103 million tokens, and the test story was longer than the 256-character context. Both fixed.
+- **The GPU throttles under sustained load**: 89 &deg;C, 63 to 75 W, Windows in Balanced power mode. The 4,096 model ran at 22 steps/s for 200 steps on a cool GPU and at about 7 steps/s over a 14-minute run. Speeds from this stage are a lower bound.
+
+**Open questions**
+
+- How fast is this laptop when it stays cool (performance power mode, cooling pad)? Stage 6's estimate depends on the sustained speed, not the burst speed.
+- Does the tying gap shrink in a larger model, where the table is a smaller share?
+- How much of the gain over characters is the longer view? Test: 4,096 pieces with context 64.
+- Still open: seed-to-seed spread; LayerNorm at depth.
+
+**Next**
+
+- Stage 5: 6 blocks, 384 numbers per token, with warmup, learning-rate decay and dropout.
+
 ## 2026-12-19: Stage 3, the full transformer block
 
 **Tried**

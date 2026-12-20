@@ -186,4 +186,4 @@ Things to try, one at a time:
 
 ## Next
 
-[Stage 4](../roadmap.md) keeps this block and changes the input: word pieces from a BPE tokenizer instead of characters, and a larger dataset (TinyStories).
+[Stage 4](stage4-bpe-tinystories.md) keeps this block and changes the input: word pieces from a BPE tokenizer instead of characters, and a larger dataset (TinyStories).
