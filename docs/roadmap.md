@@ -1,6 +1,6 @@
 # Learning roadmap: from a word counter to GPT-1
 
-Each stage adds **one idea** to the previous one, so when something improves (or breaks) you know exactly why. Every stage trains on a laptop GPU; most take minutes.
+Each stage adds **one idea** to the previous one, so when something improves (or breaks) you know exactly why. Stages 0 to 5 train on a laptop GPU in seconds to minutes. Stage 6 does not train: it builds the full GPT-1 model, measures its speed for a few steps, and estimates the training time on different hardware.
 
 <iframe class="viz-frame" src="interactive/scaler.html" height="1080" loading="lazy" title="Model designer"></iframe>
 <p class="viz-link"><a href="interactive/scaler.html">Open the model designer in its own tab</a> and click the stage buttons to see each one.</p>
@@ -13,7 +13,7 @@ Each stage adds **one idea** to the previous one, so when something improves (or
 | 3. Full transformer blocks | Multi-head, feed-forward, residual, LayerNorm | 2 layers, d = 64, 4 heads | 112K | Tiny Shakespeare | Why does a block have all these parts? |
 | 4. Real tokenizer | BPE tokens, bigger dataset | 4 layers, d = 128, 4 heads, context 256, vocab 4,096 | 1.35M | TinyStories | What changes when tokens are word pieces? |
 | 5. Small GPT | Depth and width scaling, LR schedule, dropout | 6 layers, d = 384, 6 heads, context 256, vocab 8,192 | 13.9M | TinyStories or an OpenWebText sample | What do more layers and width buy? |
-| 6. GPT-1 configuration | The full recipe | 12 layers, d = 768, 12 heads, context 512, vocab 40,478 | 116.5M | FineWeb-Edu, 2 to 3 billion tokens | Can I reproduce GPT-1-level quality? |
+| 6. GPT-1 configuration, timed not trained | The full model built in code and timed for a few steps; training-time estimates for different hardware | 12 layers, d = 768, 12 heads, context 512, vocab 40,478 | 116.5M | none (timing only) | How long would GPT-1 take on this laptop, and on a Mac Studio (M5 Max, 128 GB)? |
 
 Parameter counts for stages 3 to 6 come from the formula on the [architecture page](gpt1/architecture.md): \(L(12d^2 + 13d) + Vd + Cd + 2d\).
 
