@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One forward pass, step by step</title>
+<link rel="stylesheet" href="lab.css">
+<style>
+  #fig { width: 100%; height: auto; display: block; background: var(--panel); border-radius: 10px; }
+  .dots { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+  .dots button { padding: 3px 9px; font-size: 13px; }
+  #title { font-size: 17px; font-weight: 600; margin: 4px 0; }
+  #explain { margin: 4px 0 0; }
+</style>
+</head>
+<body>
+<h1>One forward pass through GPT-1, step by step</h1>
+<p class="sub">Follow the numbers from text to a next-word guess. Each box is a matrix (a grid of numbers), labelled rows &times; columns. Box sizes are drawn on a log scale so the big ones fit. Blue boxes are learned weights; white boxes are the data flowing through.</p>
+
+<div class="panel">
+  <div class="row"><label>Model size</label>
+    <button data-m="tiny" class="on">Tiny (4 layers, d = 64)</button>
+    <button data-m="gpt1">GPT-1 (12 layers, d = 768)</button></div>
+  <div class="dots" id="dots"></div>
+  <div class="row"><button id="prev">&larr; Back</button><button id="next" class="primary">Next &rarr;</button></div>
+</div>
+
+<div id="title"></div>
+<svg id="fig" viewBox="0 0 900 300" role="img" aria-label="Matrices involved in this step"></svg>
+<p id="explain"></p>
+<p class="note" id="params"></p>
+
+<script>
+const MODELS = {
+  tiny: { L: 4, d: 64, h: 4, T: 16, V: 4096, name: 'tiny model' },
+  gpt1: { L: 12, d: 768, h: 12, T: 512, V: 40478, name: 'GPT-1' },
+};
+let m = 'tiny', step = 0;
+const fmt = n => n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n);
+
+function steps(c) {
+  const { L, d, h, T, V } = c, hd = d / h, ff = 4 * d;
+  const D = (label, r, k, w) => ({ label, r, k, learned: !!w });
+  return [
+    { t: '1. Text becomes token ids', items: [D('text', 1, 1), '→', D(`token ids`, T, 1)],
+      x: `The tokenizer cuts the text into up to ${T} tokens and replaces each with its number in a ${V.toLocaleString()}-token vocabulary. Nothing has been learned yet: these are just ID numbers.`, p: 0 },
+    { t: '2. Look up each token\u2019s vector', items: [D('token ids', T, 1), 'lookup', D('token embedding E', V, d, 1), '→', D('X', T, d)],
+      x: `Each id picks one row out of the embedding table. Now every token is a list of ${d} numbers. These rows start random and are learned during training, so similar words end up with similar rows.`, p: V * d },
+    { t: '3. Add position information', items: [D('X', T, d), '+', D('position table P', T, d, 1), '→', D('X', T, d)],
+      x: `Attention by itself can't tell word order. GPT-1 adds a learned vector for each position (1 to ${T}), so "dog bites man" and "man bites dog" look different.`, p: T * d },
+    { t: '4. Attention: make Q, K and V', items: [D('X', T, d), '×', D('W_qkv', d, 3 * d, 1), '→', D('Q K V', T, 3 * d), 'split', D(`${h} heads`, T, hd)],
+      x: `One matrix multiply makes three new vectors for every token: a Query (what am I looking for?), a Key (what do I contain?) and a Value (what do I pass on?). They're split into ${h} heads of ${hd} numbers each, so each head can learn its own kind of relationship.`, p: d * 3 * d + 3 * d },
+    { t: '5. Attention: score every pair of tokens', items: [D('Q (per head)', T, hd), '×', D('K\u1d40', hd, T), '→', D('scores', T, T), 'mask + softmax', D('weights', T, T)],
+      x: `Each query is compared with every key, giving a ${T} × ${T} table of scores per head. The mask hides later tokens, and softmax turns each row into weights that add up to 1. This table is why long contexts are expensive: it grows with the square of the length.`, p: 0 },
+    { t: '6. Attention: mix the values, then project', items: [D('weights', T, T), '×', D('V (per head)', T, hd), '→', D('concat heads', T, d), '×', D('W_o', d, d, 1), '→', D('A', T, d)],
+      x: `Each token gets a weighted blend of the value vectors it attended to. The ${h} heads are glued back together into ${d} numbers and mixed by one more matrix.`, p: d * d + d },
+    { t: '7. Residual + LayerNorm', items: [D('X', T, d), '+', D('A', T, d), '→', D('LayerNorm', T, d), '→', D('X', T, d)],
+      x: `The attention output is added to what came in (a residual connection), so the layer only has to learn a correction. LayerNorm then rescales each token's ${d} numbers to a steady range. GPT-1 put the LayerNorm after the addition, as the original Transformer did; GPT-2 later moved it before.`, p: 2 * d },
+    { t: '8. Feed-forward network', items: [D('X', T, d), '×', D('W_1', d, ff, 1), 'GELU', D('hidden', T, ff), '×', D('W_2', ff, d, 1), '→', D('F', T, d)],
+      x: `Each token is processed on its own: expanded to ${ff} numbers, passed through the GELU curve, and squeezed back to ${d}. This holds two-thirds of each block's weights and is where much of the learned pattern knowledge seems to live. Then another residual + LayerNorm.`, p: 2 * d * ff + ff + d + 2 * d },
+    { t: `9. Repeat the block ${L} times`, items: [D('X', T, d), '→', D(`block 1 … block ${L}`, T, d, 1), '→', D('X', T, d)],
+      x: `Steps 4 to 8 make one block. The output has the same shape as the input, so blocks stack like Lego. Each has its own weights: ${fmt(12 * d * d + 13 * d)} per block, ${fmt(L * (12 * d * d + 13 * d))} in total.`, p: L * (12 * d * d + 13 * d) },
+    { t: '10. Turn the last vectors into a next-token guess', items: [D('X', T, d), '×', D('E\u1d40 (same table)', d, V, 1), '→', D('scores', T, V), 'softmax', D('probabilities', T, V)],
+      x: `Each final vector is compared with every row of the token embedding table (the same table from step 2, reused), giving a score for each of the ${V.toLocaleString()} tokens. Softmax turns scores into probabilities. In training, the loss is −log(probability of the real next token), and every weight is nudged to lower it.`, p: 0 },
+  ];
+}
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function svgEl(t, a, txt) { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; }
+const sz = n => 14 + 13 * Math.log2(Math.max(n, 1));
+
+function render() {
+  const c = MODELS[m], all = steps(c), s = all[step];
+  document.getElementById('title').textContent = s.t;
+  document.getElementById('explain').textContent = s.x;
+  document.getElementById('params').textContent = s.p ? `Learned parameters used in this step (${c.name}): ${fmt(s.p)}` : `No learned parameters in this step (${c.name}).`;
+  const dots = document.getElementById('dots'); dots.replaceChildren();
+  all.forEach((_, i) => { const b = document.createElement('button'); b.textContent = i + 1; if (i === step) b.className = 'on'; b.onclick = () => { step = i; render(); }; dots.appendChild(b); });
+
+  const svg = document.getElementById('fig'); svg.replaceChildren();
+  const boxes = s.items.map(it => typeof it === 'string' ? { op: it, w: Math.max(28, it.length * 7.5 + 12) } : { ...it, bw: Math.min(sz(it.k), 220), bh: Math.min(sz(it.r), 220) });
+  boxes.forEach(b => { if (!b.op) b.w = Math.max(b.bw, b.label.length * 7 + 8); });
+  const gap = 10, total = boxes.reduce((a, b) => a + b.w + gap, -gap);
+  const scale = Math.min(1, 860 / total);
+  let x = (900 - total * scale) / 2;
+  const mid = 140;
+  const g = svgEl('g', { transform: `scale(1)` }); svg.appendChild(g);
+  boxes.forEach(b => {
+    const w = b.w * scale;
+    if (b.op) {
+      g.appendChild(svgEl('text', { x: x + w / 2, y: mid + 5, 'text-anchor': 'middle', 'font-size': b.op.length > 2 ? 12 : 20, fill: css('--muted') }, b.op));
+    } else {
+      const bw = b.bw * scale, bh = b.bh * scale, bx = x + (w - bw) / 2;
+      g.appendChild(svgEl('rect', { x: bx, y: mid - bh / 2, width: bw, height: bh, rx: 4,
+        fill: b.learned ? css('--accent-soft') : css('--bg'), stroke: b.learned ? css('--accent') : css('--line'), 'stroke-width': 1.2 }));
+      g.appendChild(svgEl('text', { x: x + w / 2, y: mid - Math.max(bh / 2, 14) - 8, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 600 }, b.label));
+      g.appendChild(svgEl('text', { x: x + w / 2, y: mid + Math.max(bh / 2, 14) + 18, 'text-anchor': 'middle', 'font-size': 12, fill: css('--muted') }, `${b.r.toLocaleString()} × ${b.k.toLocaleString()}`));
+    }
+    x += w + gap * scale;
+  });
+  document.getElementById('prev').disabled = step === 0;
+  document.getElementById('next').disabled = step === all.length - 1;
+}
+document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { m = b.dataset.m; document.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x === b)); render(); });
+document.getElementById('prev').onclick = () => { if (step > 0) { step--; render(); } };
+document.getElementById('next').onclick = () => { if (step < 9) { step++; render(); } };
+document.addEventListener('keydown', e => { if (e.key === 'ArrowRight') document.getElementById('next').click(); if (e.key === 'ArrowLeft') document.getElementById('prev').click(); });
+render();
+</script>
+</body>
+</html>

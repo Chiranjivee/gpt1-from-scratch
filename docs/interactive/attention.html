@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Masked self-attention explorer</title>
+<link rel="stylesheet" href="lab.css">
+<style>
+  #fan { width: 100%; height: auto; display: block; }
+  .tok { cursor: pointer; }
+  .heat td { width: 34px; height: 26px; padding: 0; text-align: center; font-size: 11px; border: 1px solid var(--bg); }
+  .heat th { font-size: 11px; padding: 2px 4px; font-family: ui-monospace, Consolas, monospace; }
+  .heat th.rowh { text-align: right; }
+  .heat td.q { outline: 2px solid var(--warm); }
+  .masked { background: repeating-linear-gradient(45deg, var(--panel), var(--panel) 4px, var(--line) 4px, var(--line) 6px); }
+</style>
+</head>
+<body>
+<h1>Masked self-attention: who does each word look at?</h1>
+<p class="sub">Click a word in the bottom row to make it the query. Line thickness shows how much of each earlier word's information it pulls in. GPT-1 runs 12 of these heads in parallel in every layer. The patterns below are hand-made to show the kinds of thing real heads learn.</p>
+
+<div class="panel">
+  <div class="row"><label>Head</label>
+    <button data-h="prev" class="on">Previous word</button>
+    <button data-h="coref">Pronoun finds its noun</button>
+    <button data-h="first">Looks at the start</button>
+  </div>
+  <div class="row"><label for="temp">Sharpness</label>
+    <input type="range" id="temp" min="0.2" max="3" step="0.1" value="1">
+    <span class="val" id="tempV">1.0</span></div>
+  <div class="row"><label>Causal mask</label>
+    <button id="mask" class="on">On: no peeking at later words</button></div>
+</div>
+
+<svg id="fan" viewBox="0 0 900 230" role="img" aria-label="Attention lines from the query word to each key word"></svg>
+
+<div class="grid" style="grid-template-columns: minmax(0,1.3fr) minmax(0,1fr)">
+  <div class="panel">
+    <div class="note" style="margin-bottom:6px">Full attention matrix: each row is a query word, each column a key word. Hatched cells are hidden by the mask.</div>
+    <div style="overflow-x:auto"><table class="heat" id="heat"></table></div>
+  </div>
+  <div class="panel">
+    <div class="note" style="margin-bottom:6px">The steps for the selected word</div>
+    <ol style="margin:0; padding-left:18px; font-size:14px">
+      <li>Its query vector <b>Q</b> is compared with every key vector <b>K</b> (a dot product), giving a score per word.</li>
+      <li>Scores are divided by &radic;64 = 8 (each GPT-1 head works with 64 numbers), so they don't get too extreme.</li>
+      <li>The mask sets scores for later words to &minus;&infin;.</li>
+      <li>Softmax turns scores into weights that add up to 1.</li>
+      <li>The output is the weighted sum of the value vectors <b>V</b>.</li>
+    </ol>
+    <table id="steps" style="margin-top:10px; width:100%"></table>
+  </div>
+</div>
+
+<script>
+const toks = ['the','cat','sat','on','the','mat','because','it','was','tired'];
+const N = toks.length;
+let head = 'prev', q = 7, masked = true, temp = 1;
+
+function rawScore(h, i, j) {
+  if (h === 'prev') return j === i - 1 ? 4 : (j === i ? 1.5 : 0);
+  if (h === 'first') return j === 0 ? 3.5 : (j === i ? 1 : 0);
+  if (h === 'coref') {
+    if (toks[i] === 'it') return toks[j] === 'cat' ? 5 : toks[j] === 'mat' ? 2.5 : 0;
+    if (toks[i] === 'tired' || toks[i] === 'was') return toks[j] === 'it' ? 3 : toks[j] === 'cat' ? 2 : 0;
+    return j === i ? 2 : 0;
+  }
+}
+function weights(i) {
+  const s = toks.map((_, j) => (masked && j > i) ? -Infinity : rawScore(head, i, j) * temp);
+  const m = Math.max(...s.filter(isFinite));
+  const e = s.map(x => isFinite(x) ? Math.exp(x - m) : 0);
+  const z = e.reduce((a, b) => a + b, 0);
+  return { scores: s, w: e.map(x => x / z) };
+}
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function svgEl(t, a, txt) { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; }
+
+function drawFan() {
+  const svg = document.getElementById('fan'); svg.replaceChildren();
+  const xs = toks.map((_, j) => 50 + j * 89), topY = 40, botY = 190;
+  const { w } = weights(q);
+  svg.appendChild(svgEl('text', { x: 4, y: 24, 'font-size': 12, fill: css('--muted') }, 'keys (what each word offers)'));
+  svg.appendChild(svgEl('text', { x: 4, y: 226, 'font-size': 12, fill: css('--muted') }, 'query (click a word)'));
+  toks.forEach((_, j) => {
+    if (w[j] > 0.001) svg.appendChild(svgEl('line', { x1: xs[q], y1: botY - 14, x2: xs[j], y2: topY + 14,
+      stroke: css('--warm'), 'stroke-width': 1 + w[j] * 16, 'stroke-linecap': 'round', opacity: 0.25 + w[j] * 0.75 }));
+  });
+  toks.forEach((t, j) => {
+    const hidden = masked && j > q;
+    const g = svgEl('g', {});
+    g.appendChild(svgEl('rect', { x: xs[j] - 40, y: topY - 14, width: 80, height: 28, rx: 6,
+      fill: hidden ? css('--panel') : css('--accent-soft'), stroke: hidden ? css('--line') : css('--accent'), 'stroke-dasharray': hidden ? '3 3' : '' }));
+    g.appendChild(svgEl('text', { x: xs[j], y: topY + 5, 'text-anchor': 'middle', 'font-size': 14, fill: hidden ? css('--muted') : css('--ink') }, t));
+    if (!hidden) g.appendChild(svgEl('text', { x: xs[j], y: topY + 32, 'text-anchor': 'middle', 'font-size': 11, fill: css('--muted') }, (w[j] * 100).toFixed(0) + '%'));
+    svg.appendChild(g);
+    const b = svgEl('g', { class: 'tok' });
+    b.appendChild(svgEl('rect', { x: xs[j] - 40, y: botY - 14, width: 80, height: 28, rx: 6,
+      fill: j === q ? css('--warm-soft') : css('--panel'), stroke: j === q ? css('--warm') : css('--line'), 'stroke-width': j === q ? 2 : 1 }));
+    b.appendChild(svgEl('text', { x: xs[j], y: botY + 5, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': j === q ? 600 : 400 }, t));
+    b.addEventListener('click', () => { q = j; render(); });
+    svg.appendChild(b);
+  });
+}
+function drawHeat() {
+  const t = document.getElementById('heat'); t.replaceChildren();
+  const hr = document.createElement('tr'); hr.appendChild(document.createElement('th'));
+  toks.forEach(k => { const th = document.createElement('th'); th.textContent = k; hr.appendChild(th); });
+  t.appendChild(hr);
+  toks.forEach((qt, i) => {
+    const tr = document.createElement('tr');
+    const th = document.createElement('th'); th.className = 'rowh'; th.textContent = qt; tr.appendChild(th);
+    const { w } = weights(i);
+    w.forEach((v, j) => {
+      const td = document.createElement('td');
+      if (masked && j > i) td.className = 'masked';
+      else { td.style.background = `color-mix(in srgb, ${css('--warm')} ${Math.round(v * 100)}%, transparent)`; td.textContent = v >= 0.1 ? Math.round(v * 100) : ''; }
+      if (i === q) td.classList.add('q');
+      td.onclick = () => { q = i; render(); };
+      tr.appendChild(td);
+    });
+    t.appendChild(tr);
+  });
+}
+function drawSteps() {
+  const t = document.getElementById('steps'); t.replaceChildren();
+  const { scores, w } = weights(q);
+  const hr = document.createElement('tr');
+  ['Key word', 'Score', 'Weight'].forEach(h => { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); });
+  t.appendChild(hr);
+  toks.forEach((k, j) => {
+    const tr = document.createElement('tr');
+    [k, isFinite(scores[j]) ? scores[j].toFixed(1) : '−∞', (w[j] * 100).toFixed(1) + '%'].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
+    t.appendChild(tr);
+  });
+}
+function render() { drawFan(); drawHeat(); drawSteps(); }
+document.querySelectorAll('[data-h]').forEach(b => b.onclick = () => {
+  head = b.dataset.h; document.querySelectorAll('[data-h]').forEach(x => x.classList.toggle('on', x === b)); render();
+});
+document.getElementById('temp').oninput = e => { temp = +e.target.value; document.getElementById('tempV').textContent = temp.toFixed(1); render(); };
+document.getElementById('mask').onclick = e => {
+  masked = !masked; e.target.classList.toggle('on', masked);
+  e.target.textContent = masked ? 'On: no peeking at later words' : 'Off: can see the future (cheating for a next-word predictor)';
+  render();
+};
+render();
+</script>
+</body>
+</html>

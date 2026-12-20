@@ -1,0 +1,11 @@
+/* Interactive figures embedded in pages */
+.viz-frame {
+  width: 100%;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 8px;
+  background: var(--md-default-bg-color);
+}
+.viz-link {
+  font-size: 0.8rem;
+  margin-top: -0.4rem;
+}

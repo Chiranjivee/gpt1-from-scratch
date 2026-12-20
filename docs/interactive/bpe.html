@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Byte-pair encoding, one merge at a time</title>
+<link rel="stylesheet" href="lab.css">
+<style>
+  .word { display: inline-block; margin: 4px 10px 4px 0; padding: 4px; border: 1px dashed var(--line); border-radius: 8px; }
+  .word .count { font-size: 11px; color: var(--muted); margin-left: 4px; }
+  #vocab .chip { background: var(--purple-soft); color: var(--purple); }
+  #vocab .chip.new { background: var(--warm-soft); color: var(--warm); }
+  #pairs td:first-child { font-family: ui-monospace, Consolas, monospace; }
+  #pairs tr.top td { color: var(--warm); font-weight: 600; }
+  canvas { width: 100%; height: 160px; display: block; }
+</style>
+</head>
+<body>
+<h1>Byte-pair encoding (BPE), one merge at a time</h1>
+<p class="sub">GPT-1's tokenizer was built this way with 40,000 merges. Here you can do the same thing on a tiny text. Each merge takes the most common pair of neighbouring symbols and joins them into one new token.</p>
+
+<div class="panel">
+  <div class="row"><label for="text">Training text</label>
+    <textarea id="text" rows="2" style="flex:1">low lower lowest low newer newest wider widest new new low slow slower slowest</textarea></div>
+  <div class="row">
+    <button class="primary" id="step">Do the next merge</button>
+    <button id="run10">Do 10 merges</button>
+    <button id="reset">Reset to characters</button>
+    <span class="note" id="status"></span>
+  </div>
+</div>
+
+<div class="grid" style="margin-bottom:12px">
+  <div class="metric"><div class="l">Merges done</div><div class="v" id="mMerges">0</div></div>
+  <div class="metric"><div class="l">Vocabulary size</div><div class="v" id="mVocab">0</div></div>
+  <div class="metric"><div class="l">Tokens needed for the text</div><div class="v" id="mTokens">0</div></div>
+  <div class="metric"><div class="l">Characters per token</div><div class="v" id="mRatio">0</div></div>
+</div>
+
+<div class="panel">
+  <div class="note" style="margin-bottom:6px">How each word is split right now (· marks the end of a word)</div>
+  <div id="words"></div>
+</div>
+
+<div class="grid" style="grid-template-columns: minmax(0,1fr) minmax(0,1fr)">
+  <div class="panel">
+    <div class="note" style="margin-bottom:6px">Most frequent neighbouring pairs (the top one gets merged next)</div>
+    <table id="pairs"></table>
+  </div>
+  <div class="panel">
+    <div class="note" style="margin-bottom:6px">Vocabulary (newest merge highlighted)</div>
+    <div id="vocab"></div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="note">The trade-off: as the vocabulary grows (x-axis), the text needs fewer tokens (y-axis). GPT-1 stopped at about 40,000 tokens: big enough that common words are one token, small enough that the embedding table stays manageable (40,478 &times; 768 = 31M parameters).</div>
+  <canvas id="chart" width="800" height="200"></canvas>
+</div>
+
+<script>
+const END = '·';
+let words, merges, vocab, history, lastNew;
+
+function init() {
+  const text = document.getElementById('text').value.toLowerCase().trim();
+  const counts = {};
+  text.split(/\s+/).filter(Boolean).forEach(w => counts[w] = (counts[w] || 0) + 1);
+  words = Object.entries(counts).map(([w, c]) => ({ syms: [...w, END], count: c }));
+  vocab = [...new Set(words.flatMap(w => w.syms))].sort();
+  merges = 0; history = []; lastNew = null;
+  record(); render();
+}
+function pairCounts() {
+  const pc = new Map();
+  words.forEach(w => { for (let i = 0; i < w.syms.length - 1; i++) {
+    const k = w.syms[i] + '\u0000' + w.syms[i + 1];
+    pc.set(k, (pc.get(k) || 0) + w.count);
+  }});
+  return [...pc.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+}
+function tokenTotal() { return words.reduce((s, w) => s + w.syms.length * w.count, 0); }
+function charTotal() { return words.reduce((s, w) => s + (w.syms.join('').length) * w.count, 0); }
+function record() { history.push([vocab.length, tokenTotal()]); }
+function step() {
+  const pc = pairCounts();
+  if (!pc.length || pc[0][1] < 2) { document.getElementById('status').textContent = 'No pair appears twice any more: done.'; return false; }
+  const [a, b] = pc[0][0].split('\u0000');
+  const merged = a + b;
+  words.forEach(w => {
+    const out = [];
+    for (let i = 0; i < w.syms.length; i++) {
+      if (i < w.syms.length - 1 && w.syms[i] === a && w.syms[i + 1] === b) { out.push(merged); i++; }
+      else out.push(w.syms[i]);
+    }
+    w.syms = out;
+  });
+  vocab.push(merged); lastNew = merged; merges++;
+  document.getElementById('status').textContent = `Merged "${a}" + "${b}" into "${merged}" (seen ${pc[0][1]} times)`;
+  record(); return true;
+}
+function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+function render() {
+  document.getElementById('mMerges').textContent = merges;
+  document.getElementById('mVocab').textContent = vocab.length;
+  document.getElementById('mTokens').textContent = tokenTotal();
+  document.getElementById('mRatio').textContent = (charTotal() / tokenTotal()).toFixed(2);
+  const wd = document.getElementById('words'); wd.replaceChildren();
+  words.forEach(w => {
+    const box = el('span', 'word');
+    w.syms.forEach(s => box.appendChild(el('span', 'chip' + (s === lastNew ? ' hot' : ''), s)));
+    box.appendChild(el('span', 'count', '×' + w.count));
+    wd.appendChild(box);
+  });
+  const pt = document.getElementById('pairs'); pt.replaceChildren();
+  const hr = el('tr'); hr.appendChild(el('th', null, 'Pair')); hr.appendChild(el('th', null, 'Count')); pt.appendChild(hr);
+  pairCounts().slice(0, 8).forEach(([k, c], i) => {
+    const tr = el('tr', i === 0 ? 'top' : null);
+    tr.appendChild(el('td', null, k.replace('\u0000', ' + '))); tr.appendChild(el('td', null, c)); pt.appendChild(tr);
+  });
+  const vd = document.getElementById('vocab'); vd.replaceChildren();
+  vocab.forEach(v => vd.appendChild(el('span', 'chip' + (v === lastNew ? ' new' : ''), v)));
+  drawChart();
+}
+function drawChart() {
+  const c = document.getElementById('chart'), g = c.getContext('2d');
+  const W = c.width, H = c.height, P = 36;
+  const css = getComputedStyle(document.documentElement);
+  g.clearRect(0, 0, W, H);
+  const xs = history.map(h => h[0]), ys = history.map(h => h[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs, x0 + 1), y1 = Math.max(...ys);
+  g.strokeStyle = css.getPropertyValue('--line'); g.beginPath(); g.moveTo(P, 10); g.lineTo(P, H - P); g.lineTo(W - 10, H - P); g.stroke();
+  g.fillStyle = css.getPropertyValue('--muted'); g.font = '12px system-ui';
+  g.fillText('tokens', 2, 14); g.fillText('vocabulary size →', W - 130, H - 10);
+  g.fillText(y1, 4, 24); g.fillText(x0, P, H - P + 14); g.fillText(x1, W - 30, H - P + 14);
+  g.strokeStyle = css.getPropertyValue('--warm'); g.lineWidth = 2.5; g.beginPath();
+  history.forEach(([x, y], i) => {
+    const px = P + (x - x0) / (x1 - x0) * (W - P - 20), py = H - P - (y / y1) * (H - P - 20);
+    i ? g.lineTo(px, py) : g.moveTo(px, py);
+  });
+  g.stroke();
+}
+document.getElementById('step').onclick = () => { step(); render(); };
+document.getElementById('run10').onclick = () => { for (let i = 0; i < 10; i++) if (!step()) break; render(); };
+document.getElementById('reset').onclick = () => { document.getElementById('status').textContent = ''; init(); };
+document.getElementById('text').onchange = () => { document.getElementById('status').textContent = ''; init(); };
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+site_name: GPT-1 from scratch
+site_description: A visual research wiki on building GPT-1 one small step at a time.
+# Optional: set after the repo is on GitHub.
+# site_url: https://<username>.github.io/gpt1-from-scratch/
+
+docs_dir: docs
+# false = pages build to page.html instead of page/index.html, so the relative
+# links to docs/interactive/*.html work on GitHub, locally and on Pages.
+use_directory_urls: false
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.arithmatex:
+      generic: true
+
+extra_css:
+  - assets/extra.css
+
+extra_javascript:
+  - assets/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+
+nav:
+  - Home: index.md
+  - Learning roadmap: roadmap.md
+  - Concepts:
+      - 1. Language modeling: concepts/01-language-modeling.md
+      - 2. Tokenization: concepts/02-tokenization.md
+      - 3. Embeddings: concepts/03-embeddings.md
+      - 4. Attention: concepts/04-attention.md
+      - 5. The parts of a block: concepts/05-feed-forward-residual-layernorm.md
+  - GPT-1:
+      - Architecture: gpt1/architecture.md
+      - Design decisions: gpt1/design-decisions.md
+      - Dataset: gpt1/dataset.md
+      - Weights and initialization: gpt1/weights-and-initialization.md
+      - Training recipe: gpt1/training-recipe.md
+  - Scaling:
+      - From tiny to GPT-1: scaling/tiny-to-gpt1.md
+      - Training on my laptop: scaling/my-hardware.md
+  - Interactive lab: interactive/index.md
+  - Reference:
+      - Glossary: reference/glossary.md
+      - Sources: reference/sources.md
+  - Research log: research-log.md

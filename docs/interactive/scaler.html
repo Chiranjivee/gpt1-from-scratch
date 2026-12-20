@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model designer: from tiny to GPT-1</title>
+<link rel="stylesheet" href="lab.css">
+<style>
+  #stack { width: 100%; height: auto; display: block; }
+  .bar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; margin: 6px 0 4px; }
+  .bar div { height: 100%; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; margin-right: 14px; font-size: 13px; }
+  .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<h1>Model designer: from tiny to GPT-1</h1>
+<p class="sub">Every GPT-style model is the same recipe with different numbers. Pick a stage from the roadmap, or move the sliders, and watch where the parameters go and what training would cost on a laptop GPU.</p>
+
+<div class="panel">
+  <div class="presets" id="presets"></div>
+</div>
+
+<div class="panel">
+  <div class="row"><label for="L">Layers (depth)</label><input type="range" id="L" min="1" max="48" step="1"><span class="val" id="Lv"></span></div>
+  <div class="row"><label for="D">Width d</label><input type="range" id="D" min="0" max="11" step="1"><span class="val" id="Dv"></span></div>
+  <div class="row"><label for="H">Attention heads</label><input type="range" id="H" min="0" max="5" step="1"><span class="val" id="Hv"></span></div>
+  <div class="row"><label for="C">Context (tokens)</label><input type="range" id="C" min="0" max="5" step="1"><span class="val" id="Cv"></span></div>
+  <div class="row"><label for="V">Vocabulary</label><input type="range" id="V" min="0" max="6" step="1"><span class="val" id="Vv"></span></div>
+</div>
+
+<svg id="stack" viewBox="0 0 900 250" role="img" aria-label="Drawing of the layer stack and the width of each layer"></svg>
+
+<div class="grid" style="margin:10px 0">
+  <div class="metric"><div class="l">Total parameters</div><div class="v" id="mTotal"></div></div>
+  <div class="metric"><div class="l">Per layer (12d² + 13d)</div><div class="v" id="mLayer"></div></div>
+  <div class="metric"><div class="l">Size of each head</div><div class="v" id="mHead"></div></div>
+  <div class="metric"><div class="l">Training memory for weights + Adam</div><div class="v" id="mMem"></div></div>
+</div>
+
+<div class="panel">
+  <div class="note">Where the parameters live</div>
+  <div class="bar" id="bar"></div>
+  <div class="legend" id="legend"></div>
+</div>
+
+<div class="panel">
+  <div class="note" style="margin-bottom:4px">Training cost estimate: compute &asymp; 6 &times; parameters &times; tokens</div>
+  <div class="row"><label for="T">Training tokens</label><input type="range" id="T" min="0" max="100" step="1" value="60"><span class="val" id="Tv"></span></div>
+  <div class="row"><label for="F">GPU speed (TFLOPS achieved)</label><input type="range" id="F" min="2" max="60" step="1" value="20"><span class="val" id="Fv"></span></div>
+  <div class="grid" style="margin-top:8px">
+    <div class="metric"><div class="l">Total compute</div><div class="v" id="mFlops"></div></div>
+    <div class="metric"><div class="l">Time on one GPU</div><div class="v" id="mTime"></div></div>
+    <div class="metric"><div class="l">Tokens per parameter</div><div class="v" id="mTpp"></div></div>
+  </div>
+  <p class="note" style="margin:8px 0 0">A modern rule of thumb (the "Chinchilla" result, 2022) is about 20 training tokens per parameter for the best model per unit of compute. GPT-1 predates it. 20 TFLOPS is a rough guess for an RTX 3080 Laptop GPU with mixed precision. Activations need extra memory on top of the figure above, depending on batch size and context.</p>
+</div>
+
+<script>
+const WIDTHS = [32, 48, 64, 128, 192, 256, 384, 512, 768, 1024, 1280, 1600];
+const HEADS = [1, 2, 4, 6, 8, 12];
+const CTX = [64, 128, 256, 512, 1024, 2048];
+const VOCABS = [65, 256, 4096, 8192, 32000, 40478, 50257];
+const PRESETS = [
+  { n: 'Stage 2: one attention layer', L: 1, d: 64, h: 1, c: 128, v: 65 },
+  { n: 'Stage 3: full blocks', L: 2, d: 64, h: 4, c: 128, v: 65 },
+  { n: 'Stage 4: BPE + TinyStories', L: 4, d: 128, h: 4, c: 256, v: 4096 },
+  { n: 'Stage 5: small GPT', L: 6, d: 384, h: 6, c: 256, v: 8192 },
+  { n: 'Stage 6: GPT-1', L: 12, d: 768, h: 12, c: 512, v: 40478 },
+  { n: 'GPT-2 small (2019)', L: 12, d: 768, h: 12, c: 1024, v: 50257 },
+];
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt = n => n >= 1e12 ? (n / 1e12).toFixed(2) + 'T' : n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(Math.round(n));
+const tokensFromSlider = s => Math.round(Math.pow(10, 6 + s / 100 * 5)); // 1M .. 100B
+
+function setPreset(p) {
+  $('L').value = p.L; $('D').value = WIDTHS.indexOf(p.d); $('H').value = HEADS.indexOf(p.h);
+  $('C').value = CTX.indexOf(p.c); $('V').value = VOCABS.indexOf(p.v); render();
+}
+PRESETS.forEach(p => { const b = document.createElement('button'); b.textContent = p.n; b.onclick = () => setPreset(p); b.dataset.p = JSON.stringify(p); $('presets').appendChild(b); });
+
+function svgEl(t, a, txt) { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; }
+
+function render() {
+  const L = +$('L').value, d = WIDTHS[+$('D').value], h = HEADS[+$('H').value], c = CTX[+$('C').value], v = VOCABS[+$('V').value];
+  $('Lv').textContent = L; $('Dv').textContent = d; $('Hv').textContent = h; $('Cv').textContent = c; $('Vv').textContent = v.toLocaleString();
+  document.querySelectorAll('#presets button').forEach(b => { const p = JSON.parse(b.dataset.p); b.classList.toggle('on', p.L === L && p.d === d && p.h === h && p.c === c && p.v === v); });
+
+  const tokEmb = v * d, posEmb = c * d;
+  const attn = L * (4 * d * d + 4 * d), ffn = L * (8 * d * d + 5 * d), ln = L * 4 * d + 2 * d;
+  const total = tokEmb + posEmb + attn + ffn + ln;
+  $('mTotal').textContent = fmt(total);
+  $('mLayer').textContent = fmt(12 * d * d + 13 * d);
+  const hs = d / h;
+  $('mHead').textContent = Number.isInteger(hs) ? hs + ' numbers' : 'd not divisible';
+  $('mMem').textContent = (total * 16 / 1e9).toFixed(2) + ' GB';
+
+  const parts = [['Token embedding', tokEmb, '--purple'], ['Position embedding', posEmb, '--accent'], ['Attention', attn, '--teal'], ['Feed-forward', ffn, '--coral'], ['LayerNorm', ln, '--muted']];
+  $('bar').replaceChildren(); $('legend').replaceChildren();
+  parts.forEach(([n, val, col]) => {
+    const seg = document.createElement('div'); seg.style.width = (val / total * 100) + '%'; seg.style.background = css(col); seg.title = n + ': ' + fmt(val); $('bar').appendChild(seg);
+    const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = css(col);
+    s.appendChild(i); s.appendChild(document.createTextNode(`${n} ${fmt(val)} (${(val / total * 100).toFixed(1)}%)`)); $('legend').appendChild(s);
+  });
+
+  const svg = $('stack'); svg.replaceChildren();
+  const shown = Math.min(L, 12), cells = Math.min(d, 64), x0 = 40, span = 560, cw = span / cells;
+  svg.appendChild(svgEl('text', { x: x0, y: 18, 'font-size': 13, 'font-weight': 600 }, `${L} layer${L > 1 ? 's' : ''} stacked, each ${d} numbers wide`));
+  for (let i = 0; i < shown; i++) {
+    const y = 210 - (i + 1) * 15;
+    for (let k = 0; k < cells; k++) svg.appendChild(svgEl('rect', { x: x0 + k * cw + 0.5, y, width: Math.max(cw - 1, 0.6), height: 11, rx: 1.5, fill: css('--purple-soft'), stroke: css('--purple'), 'stroke-width': 0.4 }));
+  }
+  if (L > shown) svg.appendChild(svgEl('text', { x: x0 + span / 2, y: 210 - shown * 15 - 6, 'text-anchor': 'middle', 'font-size': 12, fill: css('--muted') }, `+ ${L - shown} more layers not drawn`));
+  svg.appendChild(svgEl('text', { x: x0, y: 232, 'font-size': 12, fill: css('--muted') }, d > 64 ? `each cell ≈ ${Math.round(d / 64)} numbers` : 'each cell = 1 number'));
+  const bx = 660, s = 26;
+  svg.appendChild(svgEl('text', { x: bx, y: 18, 'font-size': 13, 'font-weight': 600 }, 'One layer = 12 grids of d × d'));
+  for (let i = 0; i < 12; i++) {
+    const col = i < 4 ? '--teal' : '--coral', bg = i < 4 ? '--teal-soft' : '--coral-soft';
+    svg.appendChild(svgEl('rect', { x: bx + (i % 4) * (s + 8), y: 34 + Math.floor(i / 4) * (s + 8), width: s, height: s, rx: 3, fill: css(bg), stroke: css(col) }));
+  }
+  svg.appendChild(svgEl('text', { x: bx, y: 150, 'font-size': 12, fill: css('--teal') }, '4 attention: Q, K, V, output'));
+  svg.appendChild(svgEl('text', { x: bx, y: 168, 'font-size': 12, fill: css('--coral') }, '8 feed-forward: d→4d→d'));
+  svg.appendChild(svgEl('text', { x: bx, y: 194, 'font-size': 12 }, `each grid: ${d.toLocaleString()} × ${d.toLocaleString()}`));
+  svg.appendChild(svgEl('text', { x: bx, y: 212, 'font-size': 12 }, `= ${fmt(d * d)} numbers`));
+
+  const T = tokensFromSlider(+$('T').value), F = +$('F').value;
+  $('Tv').textContent = fmt(T); $('Fv').textContent = F;
+  const flops = 6 * total * T, sec = flops / (F * 1e12);
+  $('mFlops').textContent = flops.toExponential(1) + ' FLOPs';
+  $('mTime').textContent = sec < 3600 ? (sec / 60).toFixed(0) + ' min' : sec < 86400 * 2 ? (sec / 3600).toFixed(1) + ' hours' : (sec / 86400).toFixed(1) + ' days';
+  $('mTpp').textContent = (T / total).toFixed(1);
+}
+['L', 'D', 'H', 'C', 'V', 'T', 'F'].forEach(id => $(id).oninput = render);
+setPreset(PRESETS[0]);
+</script>
+</body>
+</html>

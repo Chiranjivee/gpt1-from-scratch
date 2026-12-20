@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How training moves the weights</title>
+<link rel="stylesheet" href="lab.css">
+<style> canvas { width: 100%; display: block; background: var(--panel); border-radius: 10px; } </style>
+</head>
+<body>
+<h1>How training moves the weights</h1>
+<p class="sub">Part 1: one weight rolling downhill on the loss curve, to see why the learning rate matters. Part 2: GPT-1's actual learning-rate schedule, with a warmup followed by a cosine decay.</p>
+
+<div class="panel">
+  <div style="font-weight:600;margin-bottom:4px">Part 1: gradient descent on one weight</div>
+  <div class="row"><label for="lr">Learning rate</label><input type="range" id="lr" min="0.01" max="1.05" step="0.01" value="0.15"><span class="val" id="lrV"></span></div>
+  <div class="row"><button class="primary" id="go">Take 1 step</button><button id="go20">Take 20 steps</button><button id="reset">Reset</button><span class="note" id="gdStatus"></span></div>
+</div>
+<canvas id="gd" width="900" height="300"></canvas>
+<p class="note">The curve is the loss: how wrong the model is for each value of the weight. Each step measures the slope (the gradient) and moves the weight downhill by learning rate &times; slope. Too small and it crawls; too big and it overshoots and bounces or blows up. A real model does this for all 117 million weights at once, using backpropagation to get every slope.</p>
+
+<div class="panel" style="margin-top:14px">
+  <div style="font-weight:600;margin-bottom:4px">Part 2: GPT-1's learning-rate schedule</div>
+  <div class="row"><label for="max">Peak learning rate</label><input type="range" id="max" min="0.5" max="10" step="0.5" value="2.5"><span class="val" id="maxV"></span></div>
+  <div class="row"><label for="warm">Warmup updates</label><input type="range" id="warm" min="0" max="20000" step="500" value="2000"><span class="val" id="warmV"></span></div>
+  <div class="row"><label for="total">Total updates</label><input type="range" id="total" min="10000" max="300000" step="10000" value="100000"><span class="val" id="totalV"></span></div>
+</div>
+<canvas id="sched" width="900" height="260"></canvas>
+<p class="note">GPT-1 used Adam with a peak of 2.5 &times; 10<sup>&minus;4</sup>, a linear warmup over the first 2,000 updates, then a cosine curve down to 0. Warmup stops the random starting weights from taking huge, damaging steps; the slow decay at the end lets the model settle into a good spot. The paper doesn't give the total number of updates, so that slider is only for exploring.</p>
+
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const loss = w => 0.5 * (w - 1) ** 2 + 0.3 * Math.sin(3 * w) + 0.35;
+const grad = w => (w - 1) + 0.9 * Math.cos(3 * w);
+let w, trail;
+function resetGD() { w = -2.6; trail = [w]; $('gdStatus').textContent = ''; drawGD(); }
+function stepGD() {
+  w = w - (+$('lr').value) * grad(w);
+  if (!isFinite(w) || Math.abs(w) > 50) { $('gdStatus').textContent = 'It blew up: the learning rate is too big.'; w = Math.max(-50, Math.min(50, w || 0)); }
+  trail.push(w);
+}
+function drawGD() {
+  const c = $('gd'), g = c.getContext('2d'), W = c.width, H = c.height;
+  const X0 = -3.2, X1 = 4.2, Y0 = 0, Y1 = 6;
+  const px = x => (x - X0) / (X1 - X0) * W, py = y => H - 20 - (y - Y0) / (Y1 - Y0) * (H - 40);
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = css('--accent'); g.lineWidth = 2.5; g.beginPath();
+  for (let i = 0; i <= 300; i++) { const x = X0 + (X1 - X0) * i / 300; i ? g.lineTo(px(x), py(loss(x))) : g.moveTo(px(x), py(loss(x))); }
+  g.stroke();
+  g.strokeStyle = css('--warm'); g.lineWidth = 1.2; g.setLineDash([4, 4]); g.beginPath();
+  trail.forEach((t, i) => { const tx = Math.max(X0, Math.min(X1, t)); i ? g.lineTo(px(tx), py(loss(tx))) : g.moveTo(px(tx), py(loss(tx))); });
+  g.stroke(); g.setLineDash([]);
+  trail.forEach((t, i) => { const tx = Math.max(X0, Math.min(X1, t)); g.fillStyle = css('--warm'); g.globalAlpha = 0.25 + 0.75 * (i / trail.length); g.beginPath(); g.arc(px(tx), py(loss(tx)), i === trail.length - 1 ? 8 : 4, 0, 7); g.fill(); });
+  g.globalAlpha = 1;
+  g.fillStyle = css('--muted'); g.font = '13px system-ui';
+  g.fillText('loss', 8, 18); g.fillText('weight value →', W - 110, H - 4);
+  g.fillText(`step ${trail.length - 1}   weight = ${w.toFixed(3)}   loss = ${loss(Math.max(X0, Math.min(X1, w))).toFixed(3)}`, 60, 18);
+}
+$('lr').oninput = e => { $('lrV').textContent = (+e.target.value).toFixed(2); };
+$('go').onclick = () => { stepGD(); drawGD(); };
+$('go20').onclick = () => { for (let i = 0; i < 20; i++) stepGD(); drawGD(); };
+$('reset').onclick = resetGD;
+
+function lrAt(s, peak, warm, total) {
+  if (s < warm) return peak * s / warm;
+  const p = Math.min(1, (s - warm) / Math.max(1, total - warm));
+  return peak * 0.5 * (1 + Math.cos(Math.PI * p));
+}
+function drawSched() {
+  const peak = +$('max').value, warm = +$('warm').value, total = +$('total').value;
+  $('maxV').textContent = peak + 'e-4'; $('warmV').textContent = warm.toLocaleString(); $('totalV').textContent = total.toLocaleString();
+  const c = $('sched'), g = c.getContext('2d'), W = c.width, H = c.height, P = 40;
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = css('--line'); g.beginPath(); g.moveTo(P, 10); g.lineTo(P, H - 30); g.lineTo(W - 10, H - 30); g.stroke();
+  const x = s => P + s / total * (W - P - 20), y = v => H - 30 - v / 10 * (H - 50);
+  g.fillStyle = css('--warm-soft'); g.fillRect(P, 10, x(Math.min(warm, total)) - P, H - 40);
+  g.strokeStyle = css('--purple'); g.lineWidth = 2.5; g.beginPath();
+  for (let i = 0; i <= 400; i++) { const s = total * i / 400; i ? g.lineTo(x(s), y(lrAt(s, peak, warm, total))) : g.moveTo(x(s), y(lrAt(s, peak, warm, total))); }
+  g.stroke();
+  g.fillStyle = css('--muted'); g.font = '13px system-ui';
+  g.fillText('learning rate (×1e-4)', 4, 14); g.fillText('updates →', W - 80, H - 10);
+  g.fillText('warmup', P + 6, 28);
+}
+['max', 'warm', 'total'].forEach(id => $(id).oninput = drawSched);
+$('lrV').textContent = (+$('lr').value).toFixed(2);
+resetGD(); drawSched();
+</script>
+</body>
+</html>

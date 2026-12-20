@@ -1,0 +1,33 @@
+# Learning roadmap: from a word counter to GPT-1
+
+Each stage adds **one idea** to the previous one, so when something improves (or breaks) you know exactly why. Every stage trains on a laptop GPU; most take minutes.
+
+<iframe class="viz-frame" src="interactive/scaler.html" height="1080" loading="lazy" title="Model designer"></iframe>
+<p class="viz-link"><a href="interactive/scaler.html">Open the model designer in its own tab</a> and click the stage buttons to see each one.</p>
+
+| Stage | What's new | Shape | Parameters | Data | Question it answers |
+|---|---|---|---|---|---|
+| 0. Bigram | Next-token prediction, loss, sampling | a 65 &times; 65 table | 4K | Tiny Shakespeare (characters) | What does "predict the next token" mean? |
+| 1. Embeddings + MLP | Learned vectors instead of counts | d = 32, a few previous characters | about 10K | Tiny Shakespeare | Why turn tokens into vectors? |
+| 2. One attention layer | Q, K, V, masking, softmax | 1 layer, d = 64, 1 head, context 128 | 62K | Tiny Shakespeare | How does a token pick what to look at? |
+| 3. Full transformer blocks | Multi-head, feed-forward, residual, LayerNorm | 2 layers, d = 64, 4 heads | 112K | Tiny Shakespeare | Why does a block have all these parts? |
+| 4. Real tokenizer | BPE tokens, bigger dataset | 4 layers, d = 128, 4 heads, context 256, vocab 4,096 | 1.35M | TinyStories | What changes when tokens are word pieces? |
+| 5. Small GPT | Depth and width scaling, LR schedule, dropout | 6 layers, d = 384, 6 heads, context 256, vocab 8,192 | 13.9M | TinyStories or an OpenWebText sample | What do more layers and width buy? |
+| 6. GPT-1 configuration | The full recipe | 12 layers, d = 768, 12 heads, context 512, vocab 40,478 | 116.5M | FineWeb-Edu, 2 to 3 billion tokens | Can I reproduce GPT-1-level quality? |
+
+Parameter counts for stages 2 to 6 come from the formula on the [architecture page](gpt1/architecture.md): \(L(12d^2 + 13d) + Vd + Cd + 2d\).
+
+## What to measure at every stage
+
+1. **Validation loss**: the average \(-\log p(\text{next token})\) on text the model never trained on. Lower is better. Watch for the gap between training and validation loss (overfitting).
+2. **Samples**: generate text every few hundred steps and keep a few in the [research log](research-log.md). Seeing words appear out of noise is the best intuition builder there is.
+3. **Attention maps**: from stage 2 on, plot which tokens each head attends to and compare with the [attention explorer](interactive/attention.html).
+4. **Cost**: tokens per second and GPU memory, to check the estimates on [Training on my laptop](scaling/my-hardware.md).
+
+## The rule for growing a model
+
+Change **one** thing at a time and write down what happened. The order that teaches the most:
+
+1. More data before a bigger model (a bigger model on tiny data just memorises it).
+2. Depth and width together, keeping each head at 64 numbers and the feed-forward layer at 4&times; the width (the GPT-1 ratios).
+3. Then context length, which costs memory with the square of its size in attention.
