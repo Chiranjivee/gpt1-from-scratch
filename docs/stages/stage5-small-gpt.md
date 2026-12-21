@@ -161,4 +161,4 @@ Things to try, one at a time:
 
 ## Next
 
-[Stage 6](../roadmap.md) builds GPT-1 at full size and does not train it. It times a few dozen steps on this laptop and uses that to estimate how long training would take here and on other hardware, including a Mac Studio.
+[Stage 6](stage6-gpt1-timing.md) builds GPT-1 at full size and does not train it. It times a few dozen steps on this laptop and uses that to estimate how long training would take here and on other hardware, including a Mac Studio.

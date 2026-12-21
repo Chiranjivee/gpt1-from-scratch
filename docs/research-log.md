@@ -2,6 +2,49 @@
 
 Dated notes: what we looked into, what we learned, what we decided. Newest first.
 
+## 2026-12-20: Stage 6, GPT-1 timed, not trained
+
+**Tried**
+
+- Wrote `code/stage6_gpt1_config/benchmark.py`: GPT-1 at full size (12 blocks, 768 numbers per token, 12 heads, context 512, vocabulary 40,478), run for real training steps on random tokens. Nothing is trained.
+- Timed 32-bit and 16-bit arithmetic at batches of 4, 8 and 16 stretches of 512 tokens, compared our attention with PyTorch's built-in one, then ran the fastest setting for 25 minutes while logging temperature and power.
+- Searched for published training speeds on other hardware, in particular the Mac Studio with M5 Max and 128 GB.
+- Built the [hardware estimate visual](interactive/hardware-estimate.html) and the [Stage 6 page](stages/stage6-gpt1-timing.md), and replaced the guessed numbers on [Training on my laptop](scaling/my-hardware.md) with measured ones.
+
+**Result**
+
+| | Tokens per second | 100 billion tokens (GPT-1's run) | 2.3 billion tokens |
+|---|---|---|---|
+| Laptop, cool (first seconds) | 26,924 | 43 days | 24 hours |
+| Laptop, hot (minutes 20 to 25, 89 &deg;C) | 10,318 | 112 days | 2.6 days |
+| Mac Studio M5 Max 128 GB (rough estimate) | 13,500 (8,000 to 24,000) | 12 weeks (7 weeks to 4.7 months) | 47 hours |
+| Desktop RTX 4090 (estimate) | 67,000 | 17 days | 9.5 hours |
+| OpenAI's 8 GPUs in 2018 (derived from "1 month") | 38,000 | 1 month | 17 hours |
+
+The model has 116,534,784 parameters and its first loss was 10.76 (random guessing: 10.61).
+
+**Learned**
+
+- GPT-1 is the stage 5 code with four settings changed. It fits in 16 GB at a batch of 16 &times; 512; the paper's batch of 64 is reached by adding up the gradients of 4 batches.
+- Heat costs this laptop 62% of its speed within about 10 minutes. The 20-trillion-operations guess made before any measurement was right for a cool GPU (18.8) and 2.8 times too high for a real run (7.2).
+- 16-bit arithmetic gives 1.8 times at the same batch size. PyTorch's built-in attention gives another 1.4 times and uses 30% less memory.
+- No published measurement of transformer training on an M5 Max exists that I could find. The Mac figure is a reasoned range: Apple GPUs gain little from 16-bit arithmetic (Feng et al., 2025, on M2 chips), so it is compared with the laptop's 32-bit speed. Middle estimate: 1.3 times this laptop as it runs today.
+- 128 GB of memory lets the whole batch fit in one piece but does not make training faster.
+- The derived speed of the original 8-GPU run (38,000 tokens per second) is within a factor of 1.5 of this laptop when cool, a sign the timing method is sound.
+
+**Open questions**
+
+- How fast is an M5 Max really? Running `benchmark.py` on one (with `device = "mps"`) would answer it in half an hour.
+- How much of the lost 62% comes back with a cooling pad or Windows' best performance power mode? Neither was tried.
+- The hot speed was still drifting down after 25 minutes. Where does it settle over hours?
+- The quick timings are 10 steps each, one run, starting at 72 &deg;C. How much do they vary?
+- Does built-in attention help as much in 32-bit? Not timed.
+- The estimates for other GPUs chain two or three published ratios together. None was checked on real hardware.
+
+**Next**
+
+- The roadmap's stages are all done. Possible follow-ups: an actual short training run of the full model on 2.3 billion tokens (about 2.6 days here), the fine-tuning half of the paper, or re-running stages 3 to 5 with more than one seed.
+
 ## 2026-12-20: Stage 5, a small GPT
 
 **Tried**

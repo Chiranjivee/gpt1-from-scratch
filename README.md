@@ -2,7 +2,7 @@
 
 A visual research wiki for understanding **every step** between a tiny toy language model and OpenAI's GPT-1 (2018, 117M parameters): the design decisions, the dataset decisions, how the layers are built, what the weights are, and how the model scales.
 
-> Status: stages 0 (bigram), 1 (embeddings + MLP), 2 (one attention layer), 3 (the full transformer block), 4 (word pieces and TinyStories) and 5 (a small GPT) are built and run. Code for each stage is in [`code/`](code/README.md).
+> Status: stages 0 (bigram), 1 (embeddings + MLP), 2 (one attention layer), 3 (the full transformer block), 4 (word pieces and TinyStories) and 5 (a small GPT) are built and run, and stage 6 times the full GPT-1 without training it. Code for each stage is in [`code/`](code/README.md).
 
 ## How to read it
 
@@ -26,7 +26,7 @@ docs/
   interactive/             self-contained HTML visuals (no install, no internet needed)
   reference/               glossary and sources
   research-log.md          dated notes of what we learned and decided
-code/                      one folder per stage (stages 0 to 5 are done)
+code/                      one folder per stage (all 7 stages are done)
 ```
 
 ## Publishing to GitHub Pages

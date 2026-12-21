@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How long would GPT-1 take to train?</title>
+<link rel="stylesheet" href="lab.css">
+<style>
+  canvas { display: block; width: 100%; }
+  h2 { font-size: 16px; font-weight: 600; margin: 18px 0 4px; }
+  input[type=range] { flex: 1; min-width: 140px; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.cmp td { white-space: nowrap; }
+  table.cmp th, table.cmp td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  table.cmp th:first-child, table.cmp td:first-child { text-align: left; }
+  table.cmp th { color: var(--muted); font-weight: 500; }
+  table.cmp tr.best td { font-weight: 600; }
+  .hw { display: grid; grid-template-columns: 210px 1fr 120px; gap: 10px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 13px; cursor: pointer; }
+  .hw:hover { background: var(--bg); }
+  .hw.sel { background: var(--accent-soft); }
+  .hw .nm b { display: block; }
+  .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; margin-top: 2px; }
+  .tag.m { background: var(--teal-soft); color: var(--teal); }
+  .tag.e { background: var(--purple-soft); color: var(--purple); }
+  .tag.r { background: var(--coral-soft); color: var(--coral); }
+  .tag.p { background: var(--warm-soft); color: var(--warm); }
+  .hw.rep .fill { background: var(--warm); }
+  .hw .track { position: relative; height: 22px; background: var(--bg); border-radius: 4px; }
+  .hw .rng { position: absolute; top: 9px; height: 4px; background: var(--muted); opacity: 0.55; border-radius: 2px; }
+  .hw .fill { position: absolute; left: 0; top: 3px; height: 16px; border-radius: 4px; background: var(--accent); }
+  .hw.meas .fill { background: var(--teal); }
+  .hw .t { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .hw .t small { display: block; font-weight: 400; color: var(--muted); }
+  .axis { display: grid; grid-template-columns: 210px 1fr 120px; gap: 10px; padding: 0 4px; font-size: 11px; color: var(--muted); }
+  .axis div { position: relative; height: 16px; }
+  .axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .legend span { margin-right: 14px; white-space: nowrap; }
+  .sw { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 5px; }
+</style>
+</head>
+<body>
+<h1>How long would GPT-1 take to train?</h1>
+<p class="sub">GPT-1 was built at full size on this laptop (116.5 million numbers) and timed without training it. Everything below starts from that measurement. Times for other machines are this laptop's measured speed multiplied by a factor you can see and change.</p>
+
+<h2>1. What was measured on this laptop</h2>
+<div class="grid">
+  <div class="metric"><div class="l">Speed while cool (first steps)</div><div class="v" id="mCool"></div></div>
+  <div class="metric"><div class="l">Speed once hot (minutes 20 to 25)</div><div class="v" id="mHot"></div></div>
+  <div class="metric"><div class="l">What is left when hot</div><div class="v" id="mRatio"></div></div>
+</div>
+<div class="panel">
+  <div style="font-weight:600;margin-bottom:4px">25 minutes at full load: speed and temperature</div>
+  <canvas id="time"></canvas>
+  <p class="note legend" style="margin:6px 0 0"><span><i class="sw" style="background:var(--accent)"></i>tokens per second (left axis)</span><span><i class="sw" style="background:var(--coral)"></i>GPU temperature in &deg;C (right axis)</span><span><i class="sw" style="background:var(--muted)"></i>GPU power in watts (right axis)</span></p>
+</div>
+<div class="panel">
+  <div style="font-weight:600;margin-bottom:4px">Quick timings: a few seconds each, before heat builds up</div>
+  <table class="cmp" id="sweep"></table>
+  <p class="note" style="margin:8px 0 0">A batch is a number of 512-token stretches processed together. 32-bit is ordinary arithmetic; 16-bit is the mixed precision introduced in stage 5. "Built-in attention" is PyTorch's own version of the attention steps we wrote by hand in stage 2.</p>
+</div>
+
+<h2>2. The estimate</h2>
+<div class="panel">
+  <div class="row"><label>Tokens to train on</label><input type="range" id="tok" min="8" max="11.5" step="0.01" value="11"><b id="tokV" style="min-width:110px;text-align:right"></b></div>
+  <div class="row">
+    <button data-t="9">1 billion: one pass over a BooksCorpus-size text</button>
+    <button data-t="9.3617">2.3 billion: about 20 tokens per parameter</button>
+    <button data-t="10">10 billion</button>
+    <button data-t="11">100 billion: GPT-1's 100 passes</button>
+  </div>
+  <p class="note" style="margin:4px 0 10px" id="formula"></p>
+  <div class="axis"><i></i><div id="axis"></div><i></i></div>
+  <div id="hw"></div>
+  <p class="note legend" style="margin:8px 0 0"><span class="tag m">measured</span> timed here &nbsp; <span class="tag e">estimate</span> from published comparisons &nbsp; <span class="tag r">rough estimate</span> no direct measurement exists &nbsp; <span class="tag p">reported</span> by OpenAI &nbsp; The grey line is the range; the bar is the middle guess. Bars are on a logarithmic scale: each tick is 10 times longer than the one before.</p>
+</div>
+<div class="panel" id="detail"></div>
+
+<h2>3. Memory: what 16 GB and 128 GB change</h2>
+<div class="panel">
+  <canvas id="mem"></canvas>
+  <p class="note" style="margin:6px 0 0" id="memNote"></p>
+</div>
+
+<script src="hardware-estimate-data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const S = window.STAGE6, SU = S.sustained;
+const COOL = Math.max(S.best.tokens_per_second, S.fused.tokens_per_second);
+const HOT = SU.last_5_minutes_tokens_per_second, RATIO = HOT / COOL;
+const FP32 = Math.max(...S.sweep.filter(r => r.precision === 'fp32').map(r => r.tokens_per_second));
+const k = v => Math.round(v).toLocaleString();
+
+// Speed of each machine as a multiple of this laptop's cool speed: [low, middle, high].
+// The middle value is editable with the slider below the chart.
+const HW = [
+  { id: 'hot', name: 'This laptop, as it runs today', sub: 'RTX 3080 Laptop GPU, hot', kind: 'm', mult: [RATIO, RATIO, RATIO], fixed: true,
+    basis: `Measured: the average of the last 5 minutes of a 25-minute run. The GPU sits at its temperature limit and slows itself down to ${(RATIO * 100).toFixed(0)}% of its cool speed. Windows was in the Balanced power mode. The speed was still drifting down at the end, so a run of days could be somewhat slower.` },
+  { id: 'cool', name: 'This laptop, if kept cool', sub: 'RTX 3080 Laptop GPU, 16 GB', kind: 'm', mult: [1, 1, 1], fixed: true,
+    basis: 'Measured on the first steps, before the GPU heats up. Reaching this for days would need much better cooling than the laptop has by itself. It is the ceiling for this machine, not a forecast.' },
+  { id: 'mac', name: 'Mac Studio, M5 Max', sub: '40-core GPU, 128 GB', kind: 'r', mult: [0.3, 0.5, 0.9],
+    basis: `No published measurement of transformer training on an M5 Max was found, so this is reasoned, not measured. Two steps. First, a 2025 study of M2-generation Macs (Feng et al.) found that 16-bit arithmetic gave Apple GPUs little or no speed-up in matrix multiplication (the core of training), while on this laptop it is most of the speed: in 32-bit the laptop manages ${k(FP32)} tokens per second, ${(FP32 / COOL * 100).toFixed(0)}% of its best. So the fair starting point is the laptop's 32-bit speed. Second, the M5 Max GPU is assumed to be between about equal to and 2.5 times this laptop's GPU at 32-bit work (general GPU benchmarks put it well ahead, but the same study found Macs training 3 to 4 times slower than NVIDIA GPUs of similar price). The same study saw no heat throttling on Macs, so unlike the laptop this speed should hold for days. Running this stage's benchmark on the Mac would replace the guess with a number: use the slider if you get one.` },
+  { id: '4090', name: 'Desktop with RTX 4090', sub: '24 GB', kind: 'e', mult: [2.0, 2.5, 3.1],
+    basis: 'Chained from published comparisons: Lambda measured the RTX 4090 at 1.3 to 1.8 times the RTX 3090 for 16-bit training, and a desktop RTX 3090 is taken as about 1.5 to 1.7 times this laptop GPU (which uses the same chip as a desktop RTX 3070). A desktop card has room to shed heat, so no throttling is assumed.' },
+  { id: '5090', name: 'Desktop with RTX 5090', sub: '32 GB', kind: 'e', mult: [2.2, 3.0, 4.5],
+    basis: 'The RTX 4090 figure times 1.06 to 1.5. Published training comparisons of the 5090 against the 4090 disagree widely, from 6% to nearly 50% faster, so the range is wide.' },
+  { id: 'h100', name: 'One NVIDIA H100', sub: 'data-centre GPU, 80 GB', kind: 'e', mult: [4.5, 6, 8],
+    basis: 'A 2026 test at Harvard\'s Kempner Institute measured the H100 at about 2.5 times the A100 on a small transformer training step. The A100 is taken as roughly equal to an RTX 4090 for this kind of work, which is an assumption.' },
+];
+// The original run, from OpenAI's own description: about a month on 8 GPUs for 100 passes over about 1 billion tokens.
+const PAPER = 1e11 / (30.44 * 86400);
+HW.push({ id: 'p600', name: "OpenAI's 8 GPUs, 2018", sub: 'the original GPT-1 run', kind: 'p', mult: [PAPER / COOL, PAPER / COOL, PAPER / COOL], fixed: true,
+  basis: `Not an estimate of ours: OpenAI reported about one month on 8 GPUs. If the run was 100 passes over roughly 1 billion tokens (the size of BooksCorpus in tokens is itself approximate), that is about ${k(PAPER)} tokens per second across all 8 cards, or ${k(PAPER / 8)} per card. It is here as a sanity check: one 2021 laptop GPU, kept cool, comes to ${(COOL / PAPER * 100).toFixed(0)}% of those 8 cards together.` });
+let tokens = 1e11, sel = 'mac';
+
+function fit(c, h) {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth;
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.height = h + 'px';
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [g, w, h];
+}
+function dur(s) {
+  const h = s / 3600, d = h / 24;
+  if (h < 1) return (s / 60).toFixed(0) + ' minutes';
+  if (h < 48) return h.toFixed(h < 10 ? 1 : 0) + ' hours';
+  if (d < 21) return d.toFixed(d < 10 ? 1 : 0) + ' days';
+  if (d < 100) return (d / 7).toFixed(1) + ' weeks';
+  if (d < 730) return (d / 30.44).toFixed(1) + ' months';
+  return (d / 365.25).toFixed(1) + ' years';
+}
+const words = n => n >= 1e9 ? (n / 1e9).toFixed(n < 1e10 ? 1 : 0) + ' billion' : (n / 1e6).toFixed(0) + ' million';
+
+// ---------------------------------------------------------------- measured
+function drawMeasured() {
+  $('mCool').textContent = k(COOL) + ' tokens/s'; $('mHot').textContent = k(HOT) + ' tokens/s'; $('mRatio').textContent = (RATIO * 100).toFixed(0) + '%';
+  const rows = [...S.sweep.map(r => [r, 'our attention']), [S.fused, 'built-in attention']];
+  $('sweep').innerHTML = '<tr><th>Arithmetic</th><th>Batch</th><th>Attention</th><th>Tokens per second</th><th>Seconds per step</th><th>Peak GPU memory</th></tr>' +
+    rows.map(([r, a]) => `<tr class="${r.tokens_per_second === COOL ? 'best' : ''}"><td>${r.precision === 'bf16' ? '16-bit' : '32-bit'}</td><td>${r.batch} &times; 512</td><td>${a}</td><td>${k(r.tokens_per_second)}</td><td>${r.seconds_per_step.toFixed(2)}</td><td>${(r.peak_memory_mb / 1024).toFixed(1)} GB</td></tr>`).join('');
+  const [g, w, h] = fit($('time'), 230), L = 56, R = 44, T = 10, B = 28, tl = SU.timeline, tmax = tl[tl.length - 1].t;
+  const ymax = Math.ceil(Math.max(...tl.map(p => p.tokens_per_second)) / 5000) * 5000;
+  const x = t => L + t / tmax * (w - L - R), y = v => T + (ymax - v) / ymax * (h - T - B), y2 = v => T + (140 - v) / 140 * (h - T - B);
+  g.fillStyle = css('--panel'); g.fillRect(L, T, w - L - R, h - T - B);
+  g.font = '12px system-ui'; g.strokeStyle = css('--line'); g.lineWidth = 1; g.textBaseline = 'middle';
+  for (let v = 0; v <= ymax; v += 5000) { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w - R, y(v)); g.stroke(); g.fillStyle = css('--muted'); g.textAlign = 'right'; g.fillText(k(v), L - 6, y(v)); }
+  g.textAlign = 'left'; [0, 35, 70, 105, 140].forEach(v => g.fillText(v, w - R + 6, y2(v)));
+  g.textBaseline = 'top'; g.textAlign = 'center';
+  for (let m = 0; m <= tmax / 60; m += 5) g.fillText(m + ' min', x(m * 60), h - B + 6);
+  const line = (key, col, yy, wd) => { g.strokeStyle = css(col); g.lineWidth = wd; g.beginPath(); tl.forEach((p, i) => i ? g.lineTo(x(p.t), yy(p[key])) : g.moveTo(x(p.t), yy(p[key]))); g.stroke(); };
+  line('power', '--muted', y2, 1.2); line('temperature', '--coral', y2, 1.8); line('tokens_per_second', '--accent', y, 3);
+}
+
+// ---------------------------------------------------------------- estimate
+const TMIN = 3600, TMAX = 3600 * 24 * 365.25 * 30;                         // axis: 1 hour to 30 years
+const pos = s => Math.min(100, Math.max(0, (Math.log10(s) - Math.log10(TMIN)) / (Math.log10(TMAX) - Math.log10(TMIN)) * 100));
+function drawEstimate(keepDetail) {
+  $('tok').value = Math.log10(tokens); $('tokV').textContent = words(tokens) + ' tokens';
+  document.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', Math.abs(+b.dataset.t - Math.log10(tokens)) < 0.005));
+  $('formula').textContent = `time = tokens \u00F7 tokens per second. Each update in the paper uses 64 \u00D7 512 = 32,768 tokens, so ${words(tokens)} tokens is ${k(tokens / 32768)} updates.`;
+  $('axis').innerHTML = [[3600, '1 hour'], [86400, '1 day'], [86400 * 7, '1 week'], [86400 * 30.44, '1 month'], [86400 * 365.25, '1 year'], [86400 * 3652.5, '10 years']].map(([s, l]) => `<span style="left:${pos(s)}%">${l}</span>`).join('');
+  $('hw').innerHTML = HW.map(h => {
+    const [lo, mid, hi] = h.mult, t = tokens / (COOL * mid), tFast = tokens / (COOL * hi), tSlow = tokens / (COOL * lo);
+    return `<div class="hw ${h.kind === 'm' ? 'meas' : h.kind === 'p' ? 'rep' : ''} ${h.id === sel ? 'sel' : ''}" data-id="${h.id}">
+      <span class="nm"><b>${h.name}</b><span class="note">${h.sub}</span> <span class="tag ${h.kind}">${{ m: 'measured', e: 'estimate', r: 'rough estimate', p: 'reported' }[h.kind]}</span></span>
+      <div class="track"><div class="fill" style="width:${pos(t)}%"></div>${lo !== hi ? `<div class="rng" style="left:${pos(tFast)}%;width:${pos(tSlow) - pos(tFast)}%"></div>` : ''}</div>
+      <span class="t">${dur(t)}<small>${lo !== hi ? dur(tFast) + ' to ' + dur(tSlow) : k(COOL * mid) + ' tokens/s'}</small></span></div>`;
+  }).join('');
+  document.querySelectorAll('.hw').forEach(r => r.onclick = () => { sel = r.dataset.id; drawEstimate(); });
+  if (keepDetail) return;
+  const h = HW.find(x => x.id === sel);
+  $('detail').innerHTML = `<div style="font-weight:600;margin-bottom:4px">${h.name}: <span id="dHead"></span></div>
+    <p class="note" style="margin:0 0 8px">${h.basis}</p>` + (h.fixed ? '' :
+    `<div class="row"><label>Your own factor</label><input type="range" id="mult" min="0.1" max="10" step="0.05" value="${h.mult[1]}"><b id="multV" style="min-width:70px;text-align:right"></b></div>
+     <p class="note" style="margin:0">The range shown in the chart (${h.mult[0]} to ${h.mult[2]} &times;) stays as it is; the slider moves the bar.</p>`);
+  const head = () => { $('dHead').textContent = `${k(COOL * h.mult[1])} tokens per second, ${h.mult[1].toFixed(2)} times this laptop when cool, ${(h.mult[1] / RATIO).toFixed(1)} times this laptop when hot`; if (!h.fixed) $('multV').textContent = h.mult[1].toFixed(2) + ' \u00D7'; };
+  head();
+  if (!h.fixed) $('mult').oninput = e => { h.mult[1] = +e.target.value; drawEstimate(true); head(); };
+}
+$('tok').oninput = () => { tokens = 10 ** +$('tok').value; drawEstimate(); };
+document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tokens = 10 ** +b.dataset.t; drawEstimate(); });
+
+// ---------------------------------------------------------------- memory
+function drawMem() {
+  // Memory grows in a straight line with the batch. Fit the line through the two largest 16-bit timings of our attention,
+  // and anchor the built-in attention line at the same starting point with its one measurement.
+  const own = S.sweep.filter(r => r.precision === 'bf16'), a = own[own.length - 2], b = own[own.length - 1];
+  const slope = (b.peak_memory_mb - a.peak_memory_mb) / (b.batch - a.batch), base = b.peak_memory_mb - slope * b.batch;
+  const slopeF = (S.fused.peak_memory_mb - base) / S.fused.batch, at = (s, n) => (base + s * n) / 1024;
+  const [g, w, h] = fit($('mem'), 230), L = 50, R = 12, T = 10, B = 28, YM = 64;
+  const x = n => L + n / 64 * (w - L - R), y = v => T + (YM - Math.min(v, YM)) / YM * (h - T - B);
+  g.fillStyle = css('--panel'); g.fillRect(L, T, w - L - R, h - T - B);
+  g.font = '12px system-ui'; g.strokeStyle = css('--line'); g.lineWidth = 1; g.fillStyle = css('--muted');
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let v = 0; v <= YM; v += 16) { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w - R, y(v)); g.stroke(); g.fillText(v + ' GB', L - 6, y(v)); }
+  g.textBaseline = 'top'; g.textAlign = 'center'; [4, 8, 16, 32, 64].forEach(n => g.fillText(n, x(n), h - B + 6));
+  g.strokeStyle = css('--coral'); g.setLineDash([6, 4]); g.lineWidth = 1.5; g.beginPath(); g.moveTo(L, y(16)); g.lineTo(w - R, y(16)); g.stroke(); g.setLineDash([]);
+  g.fillStyle = css('--coral'); g.textAlign = 'left'; g.textBaseline = 'bottom'; g.fillText('this laptop: 16 GB', L + 6, y(16) - 3);
+  [[slope, '--purple'], [slopeF, '--accent']].forEach(([s, col]) => { g.strokeStyle = css(col); g.lineWidth = 2.5; g.beginPath(); g.moveTo(x(0), y(at(s, 0))); g.lineTo(x(64), y(at(s, 64))); g.stroke(); });
+  g.fillStyle = css('--purple'); own.forEach(r => { g.beginPath(); g.arc(x(r.batch), y(r.peak_memory_mb / 1024), 4, 0, 7); g.fill(); });
+  g.fillStyle = css('--accent'); g.beginPath(); g.arc(x(S.fused.batch), y(S.fused.peak_memory_mb / 1024), 4, 0, 7); g.fill();
+  $('memNote').innerHTML = `Across: stretches of 512 tokens per batch. Dots are measured (16-bit); lines extend them. <span style="color:var(--purple)">Purple</span>: our attention. <span style="color:var(--accent)">Blue</span>: built-in attention. ` +
+    `The paper's batch of 64 would need about ${at(slopeF, 64).toFixed(0)} GB with built-in attention (${at(slope, 64).toFixed(0)} GB with ours), an extrapolation from batches up to 16. ` +
+    `On this laptop's 16 GB the batch has to be split into 4 pieces of 16 whose gradients are added up before each update, which gives the same result. A machine with 128 GB can hold the whole batch at once. That is simpler, but it does not make the arithmetic faster: memory size and speed are separate things.`;
+}
+const all = () => { drawMeasured(); drawEstimate(); drawMem(); };
+window.addEventListener('resize', all);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', all);
+all();
+</script>
+</body>
+</html>

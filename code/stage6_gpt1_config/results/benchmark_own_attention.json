@@ -1,0 +1,500 @@
+{
+ "gpu": "NVIDIA GeForce RTX 3080 Laptop GPU",
+ "torch": "2.11.0+cu128",
+ "model": {
+  "vocab": 40478,
+  "layers": 12,
+  "heads": 12,
+  "d": 768,
+  "context": 512,
+  "parameters": {
+   "token_embedding": 31087104,
+   "position_embedding": 393216,
+   "one_block": 7087872,
+   "blocks": 85054464,
+   "total": 116534784
+  }
+ },
+ "flops_per_token": 696849408,
+ "sweep": [
+  {
+   "batch": 4,
+   "precision": "fp32",
+   "fused": false,
+   "tokens_per_second": 9332.403677857501,
+   "seconds_per_step": 0.21945042999577707,
+   "peak_memory_mb": 5561.5283203125,
+   "first_loss": 10.778000831604004,
+   "temperature": 68.0
+  },
+  {
+   "batch": 8,
+   "precision": "fp32",
+   "fused": false,
+   "tokens_per_second": 10010.012456252489,
+   "seconds_per_step": 0.40919030000222845,
+   "peak_memory_mb": 9336.3212890625,
+   "first_loss": 10.763811111450195,
+   "temperature": 72.0
+  },
+  {
+   "batch": 4,
+   "precision": "bf16",
+   "fused": false,
+   "tokens_per_second": 15296.127197075028,
+   "seconds_per_step": 0.13389009999809787,
+   "peak_memory_mb": 5108.517578125,
+   "first_loss": 10.77349853515625,
+   "temperature": 70.0
+  },
+  {
+   "batch": 8,
+   "precision": "bf16",
+   "fused": false,
+   "tokens_per_second": 17456.10732979605,
+   "seconds_per_step": 0.2346456700004637,
+   "peak_memory_mb": 7814.4462890625,
+   "first_loss": 10.758929252624512,
+   "temperature": 73.0
+  },
+  {
+   "batch": 16,
+   "precision": "bf16",
+   "fused": false,
+   "tokens_per_second": 19071.896603688074,
+   "seconds_per_step": 0.42953252999577674,
+   "peak_memory_mb": 13565.189453125,
+   "first_loss": 10.760567665100098,
+   "temperature": 77.0
+  }
+ ],
+ "best": {
+  "batch": 16,
+  "precision": "bf16",
+  "fused": false,
+  "tokens_per_second": 19071.896603688074,
+  "seconds_per_step": 0.42953252999577674,
+  "peak_memory_mb": 13565.189453125,
+  "first_loss": 10.760567665100098,
+  "temperature": 77.0
+ },
+ "fused": {
+  "batch": 16,
+  "precision": "bf16",
+  "fused": true,
+  "tokens_per_second": 28705.474889460602,
+  "seconds_per_step": 0.2853811000008136,
+  "peak_memory_mb": 9547.958984375,
+  "first_loss": 10.75927448272705,
+  "temperature": 79.0
+ },
+ "sustained": {
+  "batch": 16,
+  "precision": "bf16",
+  "seconds": 600.8768233999726,
+  "average_tokens_per_second": 11738.365876869535,
+  "first_minute_tokens_per_second": 16922.017274448146,
+  "last_3_minutes_tokens_per_second": 7910.728735843522,
+  "timeline": [
+   {
+    "t": 10,
+    "tokens_per_second": 18420.79517094765,
+    "temperature": 79.0,
+    "power": 122.78,
+    "clock": 1545.0
+   },
+   {
+    "t": 20,
+    "tokens_per_second": 17765.598977364738,
+    "temperature": 80.0,
+    "power": 109.9,
+    "clock": 1425.0
+   },
+   {
+    "t": 31,
+    "tokens_per_second": 16757.710020489834,
+    "temperature": 79.0,
+    "power": 92.34,
+    "clock": 1230.0
+   },
+   {
+    "t": 41,
+    "tokens_per_second": 15995.376648844489,
+    "temperature": 80.0,
+    "power": 89.06,
+    "clock": 1110.0
+   },
+   {
+    "t": 51,
+    "tokens_per_second": 15670.605554594025,
+    "temperature": 81.0,
+    "power": 88.55,
+    "clock": 1110.0
+   },
+   {
+    "t": 62,
+    "tokens_per_second": 15683.71056065419,
+    "temperature": 81.0,
+    "power": 88.93,
+    "clock": 1110.0
+   },
+   {
+    "t": 72,
+    "tokens_per_second": 15664.934246487823,
+    "temperature": 82.0,
+    "power": 89.66,
+    "clock": 1110.0
+   },
+   {
+    "t": 83,
+    "tokens_per_second": 15655.059866004809,
+    "temperature": 83.0,
+    "power": 89.73,
+    "clock": 1110.0
+   },
+   {
+    "t": 93,
+    "tokens_per_second": 15648.549322464884,
+    "temperature": 83.0,
+    "power": 89.94,
+    "clock": 1110.0
+   },
+   {
+    "t": 104,
+    "tokens_per_second": 15658.771363919423,
+    "temperature": 84.0,
+    "power": 90.35,
+    "clock": 1110.0
+   },
+   {
+    "t": 114,
+    "tokens_per_second": 15653.263699712905,
+    "temperature": 85.0,
+    "power": 90.14,
+    "clock": 1110.0
+   },
+   {
+    "t": 125,
+    "tokens_per_second": 15637.793278300222,
+    "temperature": 85.0,
+    "power": 90.59,
+    "clock": 1110.0
+   },
+   {
+    "t": 135,
+    "tokens_per_second": 15633.299882937841,
+    "temperature": 86.0,
+    "power": 90.92,
+    "clock": 1110.0
+   },
+   {
+    "t": 146,
+    "tokens_per_second": 15644.67744422067,
+    "temperature": 87.0,
+    "power": 91.56,
+    "clock": 1110.0
+   },
+   {
+    "t": 156,
+    "tokens_per_second": 15643.361603339155,
+    "temperature": 87.0,
+    "power": 91.76,
+    "clock": 1110.0
+   },
+   {
+    "t": 167,
+    "tokens_per_second": 15611.79131233694,
+    "temperature": 87.0,
+    "power": 90.83,
+    "clock": 1110.0
+   },
+   {
+    "t": 177,
+    "tokens_per_second": 15626.281157891108,
+    "temperature": 88.0,
+    "power": 91.01,
+    "clock": 1110.0
+   },
+   {
+    "t": 187,
+    "tokens_per_second": 15642.98790838502,
+    "temperature": 88.0,
+    "power": 91.19,
+    "clock": 1110.0
+   },
+   {
+    "t": 198,
+    "tokens_per_second": 15624.86708278595,
+    "temperature": 89.0,
+    "power": 92.22,
+    "clock": 1110.0
+   },
+   {
+    "t": 208,
+    "tokens_per_second": 14636.747678482097,
+    "temperature": 89.0,
+    "power": 87.38,
+    "clock": 975.0
+   },
+   {
+    "t": 218,
+    "tokens_per_second": 12745.284890219393,
+    "temperature": 89.0,
+    "power": 81.68,
+    "clock": 1110.0
+   },
+   {
+    "t": 229,
+    "tokens_per_second": 12369.772662911479,
+    "temperature": 89.0,
+    "power": 81.45,
+    "clock": 810.0
+   },
+   {
+    "t": 240,
+    "tokens_per_second": 12309.17986722299,
+    "temperature": 89.0,
+    "power": 81.16,
+    "clock": 735.0
+   },
+   {
+    "t": 250,
+    "tokens_per_second": 11251.579702638484,
+    "temperature": 88.0,
+    "power": 78.05,
+    "clock": 585.0
+   },
+   {
+    "t": 260,
+    "tokens_per_second": 11035.553229412588,
+    "temperature": 88.0,
+    "power": 76.82,
+    "clock": 645.0
+   },
+   {
+    "t": 271,
+    "tokens_per_second": 11054.58428468198,
+    "temperature": 88.0,
+    "power": 77.35,
+    "clock": 660.0
+   },
+   {
+    "t": 281,
+    "tokens_per_second": 11059.012494420085,
+    "temperature": 88.0,
+    "power": 77.68,
+    "clock": 660.0
+   },
+   {
+    "t": 291,
+    "tokens_per_second": 12350.589429390928,
+    "temperature": 89.0,
+    "power": 78.08,
+    "clock": 660.0
+   },
+   {
+    "t": 302,
+    "tokens_per_second": 11357.211760142844,
+    "temperature": 89.0,
+    "power": 77.92,
+    "clock": 675.0
+   },
+   {
+    "t": 312,
+    "tokens_per_second": 11534.756413907442,
+    "temperature": 89.0,
+    "power": 79.37,
+    "clock": 615.0
+   },
+   {
+    "t": 323,
+    "tokens_per_second": 11097.55042725102,
+    "temperature": 89.0,
+    "power": 77.48,
+    "clock": 660.0
+   },
+   {
+    "t": 333,
+    "tokens_per_second": 11134.146092616757,
+    "temperature": 89.0,
+    "power": 78.16,
+    "clock": 645.0
+   },
+   {
+    "t": 343,
+    "tokens_per_second": 10466.118168382645,
+    "temperature": 89.0,
+    "power": 75.59,
+    "clock": 585.0
+   },
+   {
+    "t": 353,
+    "tokens_per_second": 10372.90988977239,
+    "temperature": 88.0,
+    "power": 76.15,
+    "clock": 600.0
+   },
+   {
+    "t": 364,
+    "tokens_per_second": 10367.431483455168,
+    "temperature": 89.0,
+    "power": 75.4,
+    "clock": 585.0
+   },
+   {
+    "t": 374,
+    "tokens_per_second": 10381.131482470051,
+    "temperature": 89.0,
+    "power": 75.86,
+    "clock": 690.0
+   },
+   {
+    "t": 384,
+    "tokens_per_second": 10389.43605389352,
+    "temperature": 89.0,
+    "power": 75.86,
+    "clock": 600.0
+   },
+   {
+    "t": 395,
+    "tokens_per_second": 10030.345430457392,
+    "temperature": 88.0,
+    "power": 71.02,
+    "clock": 495.0
+   },
+   {
+    "t": 405,
+    "tokens_per_second": 9269.420772657564,
+    "temperature": 88.0,
+    "power": 72.14,
+    "clock": 525.0
+   },
+   {
+    "t": 416,
+    "tokens_per_second": 9293.11098237489,
+    "temperature": 88.0,
+    "power": 73.3,
+    "clock": 495.0
+   },
+   {
+    "t": 426,
+    "tokens_per_second": 9302.645567581822,
+    "temperature": 88.0,
+    "power": 73.18,
+    "clock": 495.0
+   },
+   {
+    "t": 437,
+    "tokens_per_second": 9296.793786390588,
+    "temperature": 89.0,
+    "power": 73.27,
+    "clock": 495.0
+   },
+   {
+    "t": 448,
+    "tokens_per_second": 9245.565730097454,
+    "temperature": 89.0,
+    "power": 72.08,
+    "clock": 495.0
+   },
+   {
+    "t": 459,
+    "tokens_per_second": 8285.615249885732,
+    "temperature": 88.0,
+    "power": 65.36,
+    "clock": 300.0
+   },
+   {
+    "t": 469,
+    "tokens_per_second": 7860.075232414545,
+    "temperature": 89.0,
+    "power": 72.19,
+    "clock": 465.0
+   },
+   {
+    "t": 479,
+    "tokens_per_second": 8830.446759528757,
+    "temperature": 89.0,
+    "power": 71.74,
+    "clock": 465.0
+   },
+   {
+    "t": 489,
+    "tokens_per_second": 7254.668817927128,
+    "temperature": 88.0,
+    "power": 66.27,
+    "clock": 315.0
+   },
+   {
+    "t": 500,
+    "tokens_per_second": 6890.994676215922,
+    "temperature": 88.0,
+    "power": 66.15,
+    "clock": 315.0
+   },
+   {
+    "t": 511,
+    "tokens_per_second": 8181.168504764977,
+    "temperature": 88.0,
+    "power": 66.63,
+    "clock": 315.0
+   },
+   {
+    "t": 522,
+    "tokens_per_second": 7032.991318916709,
+    "temperature": 88.0,
+    "power": 66.3,
+    "clock": 315.0
+   },
+   {
+    "t": 532,
+    "tokens_per_second": 8012.90923499529,
+    "temperature": 88.0,
+    "power": 68.75,
+    "clock": 375.0
+   },
+   {
+    "t": 542,
+    "tokens_per_second": 7707.572733493492,
+    "temperature": 88.0,
+    "power": 68.82,
+    "clock": 360.0
+   },
+   {
+    "t": 553,
+    "tokens_per_second": 7646.167905259923,
+    "temperature": 89.0,
+    "power": 68.69,
+    "clock": 375.0
+   },
+   {
+    "t": 564,
+    "tokens_per_second": 7575.085422008599,
+    "temperature": 89.0,
+    "power": 68.33,
+    "clock": 360.0
+   },
+   {
+    "t": 575,
+    "tokens_per_second": 7551.425279899899,
+    "temperature": 89.0,
+    "power": 68.35,
+    "clock": 360.0
+   },
+   {
+    "t": 585,
+    "tokens_per_second": 6945.152446466901,
+    "temperature": 88.0,
+    "power": 65.86,
+    "clock": 300.0
+   },
+   {
+    "t": 596,
+    "tokens_per_second": 6863.109843492135,
+    "temperature": 88.0,
+    "power": 66.21,
+    "clock": 315.0
+   }
+  ]
+ }
+}

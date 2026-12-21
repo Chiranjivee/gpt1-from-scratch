@@ -20,6 +20,14 @@
 - Hoffmann et al. (2022). *Training Compute-Optimal Large Language Models* ("Chinchilla"): about 20 tokens per parameter.
 - Geva et al. (2021). *Transformer Feed-Forward Layers Are Key-Value Memories*.
 
+## Hardware speed (used for the stage 6 estimates)
+
+- Feng, Xu, Wang and Lin (2025). [*Profiling Apple Silicon Performance for ML Training*](https://arxiv.org/abs/2501.14925). M2-generation Macs against NVIDIA GPUs. Source of the Mac reasoning in [stage 6](../stages/stage6-gpt1-timing.md). Read as text only: the numbers in its tables were not checked.
+- Lambda (2022). [*RTX 4090 vs RTX 3090 Deep Learning Benchmark*](https://lambdalabs.com/blog/nvidia-rtx-4090-vs-rtx-3090-deep-learning-benchmark).
+- Harvard Kempner Institute handbook (2026). [*Which Kempner Partition Should Your Job Run On?*](https://handbook.eng.kempnerinstitute.harvard.edu/technical_blog/choosing_gpu_partition.html) A100 against H100 on a small transformer training step.
+- OpenAI (2018). [*Improving Language Understanding with Unsupervised Learning*](https://openai.com/research/language-unsupervised). The blog post that gives "1 month on 8 GPUs".
+- Mac Studio with M5 Max and M5 Ultra, announced 2026-08-25: [9to5Mac](https://9to5mac.com/2026/08/25/apple-unveils-next-generation-mac-studio-with-m5-max-and-m5-ultra/), and early M5 Max GPU benchmark scores from [MacRumors](https://www.macrumors.com/2026/03/05/m5-max-geekbench-benchmarks/).
+
 ## Datasets for our stages
 
 - [Tiny Shakespeare](https://github.com/karpathy/char-rnn/blob/master/data/tinyshakespeare/input.txt) (about 1MB of Shakespeare plays, character-level), from Andrej Karpathy's char-rnn repo. Used in [Stage 0](../stages/stage0-bigram.md).

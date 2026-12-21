@@ -13,7 +13,7 @@ Each stage adds **one idea** to the previous one, so when something improves (or
 | [3. Full transformer blocks](stages/stage3-full-block.md) | Multi-head, feed-forward, residual, LayerNorm | 2 layers, d = 64, 4 heads, context 128 | 117K | Tiny Shakespeare | Why does a block have all these parts? |
 | [4. Real tokenizer](stages/stage4-bpe-tinystories.md) | BPE tokens, bigger dataset | 4 layers, d = 128, 4 heads, context 256, vocab 4,096 | 1.35M | TinyStories | What changes when tokens are word pieces? |
 | [5. Small GPT](stages/stage5-small-gpt.md) | Depth and width scaling, LR schedule, dropout | 6 layers, d = 384, 6 heads, context 256, vocab 8,192 | 13.9M | TinyStories | What do more layers and width buy? |
-| 6. GPT-1 configuration, timed not trained | The full model built in code and timed for a few steps; training-time estimates for different hardware | 12 layers, d = 768, 12 heads, context 512, vocab 40,478 | 116.5M | none (timing only) | How long would GPT-1 take on this laptop, and on a Mac Studio (M5 Max, 128 GB)? |
+| [6. GPT-1 configuration, timed not trained](stages/stage6-gpt1-timing.md) | The full model built in code and timed for a few steps; training-time estimates for different hardware | 12 layers, d = 768, 12 heads, context 512, vocab 40,478 | 116.5M | none (timing only) | How long would GPT-1 take on this laptop, and on a Mac Studio (M5 Max, 128 GB)? |
 
 Parameter counts for stages 3 to 6 come from the formula on the [architecture page](gpt1/architecture.md): \(L(12d^2 + 13d) + Vd + Cd + 2d\).
 
